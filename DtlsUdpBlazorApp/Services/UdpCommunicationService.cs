@@ -1,0 +1,532 @@
+using System; 
+using System.Collections.Generic; 
+using System.Linq; 
+using System.Net; 
+using System.Security.Cryptography.X509Certificates; 
+using System.Threading.Tasks; 
+using DtlsUdpLibrary; 
+using Microsoft.AspNetCore.Components.Server.Circuits; 
+using Microsoft.Extensions.Hosting; 
+using Microsoft.Extensions.Logging;
+
+namespace DtlsUdpBlazorApp.Services
+{
+    /// <summary>
+    /// UDP通信服务，提供服务器管理、会话处理和消息收发功能
+    /// </summary>
+    public class UdpCommunicationService : IHostedService, IDisposable
+    {
+        private readonly ILogger<UdpCommunicationService> _logger;
+        private readonly CircuitHandler _circuitHandler;
+        private DtlsUdpServer _udpServer;
+        private DtlsUdpClient _udpClient;
+        private bool _isServerRunning = false;
+        private bool _isClientConnected = false;
+        private readonly object _lock = new object();
+
+        // 配置信息
+        public int ServerPort { get; set; } = 42000;
+        public bool EnableDtls { get; set; } = false;
+        public string ServerName { get; set; } = "DTLS-UDP-Server";
+        public string ClientName { get; set; } = "DTLS-UDP-Client";
+
+        // 会话管理
+        public List<UdpSessionInfo> ActiveSessions { get; private set; } = new List<UdpSessionInfo>();
+
+        // 消息历史
+        public List<MessageInfo> MessageHistory { get; private set; } = new List<MessageInfo>();
+        private const int MaxMessageHistory = 100;
+
+        // 事件定义
+        public event Action<UdpSessionInfo> SessionConnected;
+        public event Action<UdpSessionInfo> SessionDisconnected;
+        public event Action<MessageInfo> MessageReceived;
+        public event Action<bool> ServerStatusChanged;
+        public event Action<bool> ClientStatusChanged;
+
+        public UdpCommunicationService(ILogger<UdpCommunicationService> logger, CircuitHandler circuitHandler)
+        {
+            _logger = logger;
+            _circuitHandler = circuitHandler;
+        }
+
+        #region 服务器相关方法
+
+        /// <summary>
+        /// 启动UDP服务器
+        /// </summary>
+        public async Task StartServerAsync(int port = 42000, bool enableDtls = false)
+        {
+            lock (_lock)
+            {
+                if (_udpServer != null && _isServerRunning)
+                {
+                    _logger.LogWarning("服务器已经在运行中");
+                    return;
+                }
+
+                ServerPort = port;
+                EnableDtls = enableDtls;
+
+                // 创建并配置服务器
+                _udpServer = new DtlsUdpServer(port, enableDtls);
+                
+                // 注册事件处理程序
+                _udpServer.ClientConnected += OnClientConnected;
+                _udpServer.ClientDisconnected += OnClientDisconnected;
+                _udpServer.MessageReceived += OnServerMessageReceived;
+            }
+
+            try
+            {
+                await _udpServer.StartAsync();
+                _isServerRunning = true;
+                _logger.LogInformation($"UDP服务器已启动在端口 {port}, DTLS: {enableDtls}");
+                ServerStatusChanged?.Invoke(true);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "启动UDP服务器失败");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// 停止UDP服务器
+        /// </summary>
+        public async Task StopServerAsync()
+        {
+            lock (_lock)
+            {
+                if (_udpServer == null || !_isServerRunning)
+                {
+                    _logger.LogWarning("服务器未运行");
+                    return;
+                }
+            }
+
+            try
+            {
+                await _udpServer.StopAsync();
+                _isServerRunning = false;
+                _logger.LogInformation("UDP服务器已停止");
+                
+                lock (_lock)
+                {
+                    ActiveSessions.Clear();
+                }
+                ServerStatusChanged?.Invoke(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "停止UDP服务器失败");
+                throw;
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    // 清理事件处理程序
+                    if (_udpServer != null)
+                    {
+                        _udpServer.ClientConnected -= OnClientConnected;
+                        _udpServer.ClientDisconnected -= OnClientDisconnected;
+                        _udpServer.MessageReceived -= OnServerMessageReceived;
+                        _udpServer = null;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 断开指定会话
+        /// </summary>
+        public void DisconnectSession(string sessionId)
+        {
+            lock (_lock)
+            {
+                if (_udpServer == null)
+                    return;
+
+                var session = _udpServer.FindSessionById(sessionId);
+                if (session != null)
+                {
+                    _udpServer.DisconnectSession(session);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 广播消息
+        /// </summary>
+        public async Task BroadcastMessageAsync(string message)
+        {
+            lock (_lock)
+            {
+                if (_udpServer == null || !_isServerRunning)
+                {
+                    _logger.LogWarning("服务器未运行，无法广播消息");
+                    return;
+                }
+            }
+
+            try
+            {
+                await _udpServer.BroadcastMessageAsync(message);
+                // 添加到消息历史
+                AddToMessageHistory(new MessageInfo
+                {
+                    Message = message,
+                    Sender = "服务器",
+                    Timestamp = DateTime.Now,
+                    Direction = MessageDirection.Outgoing,
+                    IsBroadcast = true
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "广播消息失败");
+                throw;
+            }
+        }
+
+        #endregion
+
+        #region 客户端相关方法
+
+        /// <summary>
+        /// 连接到UDP服务器
+        /// </summary>
+        public async Task ConnectToServerAsync(string serverHost, int serverPort, bool enableDtls = false)
+        {
+            lock (_lock)
+            {
+                if (_udpClient != null && _isClientConnected)
+                {
+                    _logger.LogWarning("客户端已经连接");
+                    return;
+                }
+
+                EnableDtls = enableDtls;
+                
+                // 创建并配置客户端
+                _udpClient = new DtlsUdpClient(enableDtls);
+                
+                // 注册事件处理程序
+                _udpClient.MessageReceived += OnClientMessageReceived;
+            }
+
+            try
+            {
+                await _udpClient.ConnectAsync(serverHost, serverPort);
+                _isClientConnected = true;
+                _logger.LogInformation($"客户端已连接到服务器 {serverHost}:{serverPort}, DTLS: {enableDtls}");
+                ClientStatusChanged?.Invoke(true);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "连接到服务器失败");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// 断开与服务器的连接
+        /// </summary>
+        public async Task DisconnectFromServerAsync()
+        {
+            lock (_lock)
+            {
+                if (_udpClient == null || !_isClientConnected)
+                {
+                    _logger.LogWarning("客户端未连接");
+                    return;
+                }
+            }
+
+            try
+            {
+                await _udpClient.DisconnectAsync();
+                _isClientConnected = false;
+                _logger.LogInformation("客户端已断开连接");
+                ClientStatusChanged?.Invoke(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "断开连接失败");
+                throw;
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    // 清理事件处理程序
+                    if (_udpClient != null)
+                    {
+                        _udpClient.MessageReceived -= OnClientMessageReceived;
+                        _udpClient = null;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 发送消息到服务器
+        /// </summary>
+        public async Task SendMessageToServerAsync(string message)
+        {
+            lock (_lock)
+            {
+                if (_udpClient == null || !_isClientConnected)
+                {
+                    _logger.LogWarning("客户端未连接，无法发送消息");
+                    throw new InvalidOperationException("客户端未连接到服务器");
+                }
+            }
+
+            try
+            {
+                await _udpClient.SendMessageAsync(message);
+                // 添加到消息历史
+                AddToMessageHistory(new MessageInfo
+                {
+                    Message = message,
+                    Sender = ClientName,
+                    Timestamp = DateTime.Now,
+                    Direction = MessageDirection.Outgoing,
+                    RemoteEndpoint = _udpClient.RemoteEndPoint?.ToString()
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "发送消息失败");
+                throw;
+            }
+        }
+
+        #endregion
+
+        #region 事件处理程序
+
+        private void OnClientConnected(object sender, ClientConnectedEventArgs e)
+        {
+            var sessionInfo = new UdpSessionInfo
+            {
+                SessionId = e.Session.Id,
+                RemoteEndPoint = e.Session.RemoteEndPoint.ToString(),
+                IsEncrypted = e.Session.IsEncrypted,
+                ConnectedTime = e.ConnectedTime,
+                LastActivityTime = e.ConnectedTime
+            };
+
+            lock (_lock)
+            {
+                ActiveSessions.Add(sessionInfo);
+            }
+
+            _logger.LogInformation($"会话已连接: {sessionInfo.RemoteEndPoint}");
+            SessionConnected?.Invoke(sessionInfo);
+        }
+
+        private void OnClientDisconnected(object sender, ClientDisconnectedEventArgs e)
+        {
+            var sessionId = e.Session.Id;
+            UdpSessionInfo removedSession = null;
+
+            lock (_lock)
+            {
+                removedSession = ActiveSessions.FirstOrDefault(s => s.SessionId == sessionId);
+                if (removedSession != null)
+                {
+                    ActiveSessions.Remove(removedSession);
+                }
+            }
+
+            _logger.LogInformation($"会话已断开: {e.Session.RemoteEndPoint}");
+            if (removedSession != null)
+            {
+                SessionDisconnected?.Invoke(removedSession);
+            }
+        }
+
+        private void OnServerMessageReceived(object sender, MessageReceivedEventArgs e)
+        {
+            var messageInfo = new MessageInfo
+            {
+                Message = e.Message,
+                Sender = e.Session.RemoteEndPoint.ToString(),
+                Timestamp = e.ReceivedTime,
+                Direction = MessageDirection.Incoming,
+                RemoteEndpoint = e.Session.RemoteEndPoint.ToString(),
+                SessionId = e.Session.Id
+            };
+
+            AddToMessageHistory(messageInfo);
+            MessageReceived?.Invoke(messageInfo);
+        }
+
+        private void OnClientMessageReceived(object sender, MessageReceivedEventArgs e)
+        {
+            var messageInfo = new MessageInfo
+            {
+                Message = e.Message,
+                Sender = e.Session?.RemoteEndPoint?.ToString() ?? "服务器",
+                Timestamp = e.ReceivedTime,
+                Direction = MessageDirection.Incoming,
+                RemoteEndpoint = e.Session?.RemoteEndPoint?.ToString() ?? "服务器"
+            };
+
+            AddToMessageHistory(messageInfo);
+            MessageReceived?.Invoke(messageInfo);
+        }
+
+        #endregion
+
+        #region 辅助方法
+
+        private void AddToMessageHistory(MessageInfo messageInfo)
+        {
+            lock (_lock)
+            {
+                MessageHistory.Add(messageInfo);
+                
+                // 限制历史记录数量
+                if (MessageHistory.Count > MaxMessageHistory)
+                {
+                    MessageHistory.RemoveAt(0);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 获取服务器状态
+        /// </summary>
+        public bool IsServerRunning => _isServerRunning;
+
+        /// <summary>
+        /// 获取客户端连接状态
+        /// </summary>
+        public bool IsClientConnected => _isClientConnected;
+
+        /// <summary>
+        /// 获取会话列表
+        /// </summary>
+        public List<UdpSessionInfo> GetActiveSessions()
+        {
+            lock (_lock)
+            {
+                return ActiveSessions.ToList();
+            }
+        }
+
+        /// <summary>
+        /// 获取消息历史
+        /// </summary>
+        public List<MessageInfo> GetMessageHistory()
+        {
+            lock (_lock)
+            {
+                return MessageHistory.ToList();
+            }
+        }
+
+        #endregion
+
+        #region IHostedService 实现
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _logger.LogInformation("UDP通信服务已启动");
+            return Task.CompletedTask;
+        }
+
+        public async Task StopAsync(CancellationToken cancellationToken)
+        {
+            _logger.LogInformation("正在停止UDP通信服务...");
+            
+            if (_isServerRunning)
+            {
+                await StopServerAsync();
+            }
+            
+            if (_isClientConnected)
+            {
+                await DisconnectFromServerAsync();
+            }
+        }
+
+        #endregion
+
+        #region IDisposable 实现
+
+        private bool _disposed = false;
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!_disposed)
+            {
+                if (disposing)
+                {
+                    // 释放托管资源
+                    _udpServer?.Dispose();
+                }
+
+                _disposed = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        #endregion
+    }
+
+    #region 数据模型
+
+    /// <summary>
+    /// UDP会话信息
+    /// </summary>
+    public class UdpSessionInfo
+    {
+        public string SessionId { get; set; }
+        public string RemoteEndPoint { get; set; }
+        public bool IsEncrypted { get; set; }
+        public DateTime ConnectedTime { get; set; }
+        public DateTime LastActivityTime { get; set; }
+
+        public string Status => IsEncrypted ? "加密连接" : "未加密连接";
+        public string ConnectionDuration => (DateTime.Now - ConnectedTime).ToString(@"hh\:mm\:ss");
+    }
+
+    /// <summary>
+    /// 消息信息
+    /// </summary>
+    public class MessageInfo
+    {
+        public string Message { get; set; }
+        public string Sender { get; set; }
+        public DateTime Timestamp { get; set; }
+        public MessageDirection Direction { get; set; }
+        public string RemoteEndpoint { get; set; }
+        public string SessionId { get; set; }
+        public bool IsBroadcast { get; set; } = false;
+
+        public string TimeDisplay => Timestamp.ToString("HH:mm:ss.fff");
+        public string DisplayDirection => Direction == MessageDirection.Incoming ? "接收" : "发送";
+        public string DisplayClass => Direction == MessageDirection.Incoming ? "message-incoming" : "message-outgoing";
+    }
+
+    /// <summary>
+    /// 消息方向
+    /// </summary>
+    public enum MessageDirection
+    {
+        Incoming,
+        Outgoing
+    }
+
+    #endregion
+}
