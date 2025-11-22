@@ -18,8 +18,8 @@ namespace DtlsUdpBlazorApp.Services
     {
         private readonly ILogger<UdpCommunicationService> _logger;
         private readonly CircuitHandler _circuitHandler;
-        private DtlsUdpServer _udpServer;
-        private DtlsUdpClient _udpClient;
+        private DtlsUdpServer? _udpServer;
+        private DtlsUdpClient? _udpClient;
         private bool _isServerRunning = false;
         private bool _isClientConnected = false;
         private readonly object _lock = new object();
@@ -27,8 +27,8 @@ namespace DtlsUdpBlazorApp.Services
         // 配置信息
         public int ServerPort { get; set; } = 42000;
         public bool EnableDtls { get; set; } = false;
-        public string ServerName { get; set; } = "DTLS-UDP-Server";
-        public string ClientName { get; set; } = "DTLS-UDP-Client";
+        public string? ServerName { get; set; } = "DTLS-UDP-Server";
+        public string? ClientName { get; set; } = "DTLS-UDP-Client";
 
         // 会话管理
         public List<UdpSessionInfo> ActiveSessions { get; private set; } = new List<UdpSessionInfo>();
@@ -38,11 +38,11 @@ namespace DtlsUdpBlazorApp.Services
         private const int MaxMessageHistory = 100;
 
         // 事件定义
-        public event Action<UdpSessionInfo> SessionConnected;
-        public event Action<UdpSessionInfo> SessionDisconnected;
-        public event Action<MessageInfo> MessageReceived;
-        public event Action<bool> ServerStatusChanged;
-        public event Action<bool> ClientStatusChanged;
+        public event Action<UdpSessionInfo>? SessionConnected;
+        public event Action<UdpSessionInfo>? SessionDisconnected;
+        public event Action<MessageInfo>? MessageReceived;
+        public event Action<bool>? ServerStatusChanged;
+        public event Action<bool>? ClientStatusChanged;
 
         public UdpCommunicationService(ILogger<UdpCommunicationService> logger, CircuitHandler circuitHandler)
         {
@@ -79,7 +79,7 @@ namespace DtlsUdpBlazorApp.Services
 
             try
             {
-                await _udpServer.StartAsync();
+                _udpServer.Start();
                 _isServerRunning = true;
                 _logger.LogInformation($"UDP服务器已启动在端口 {port}, DTLS: {enableDtls}");
                 ServerStatusChanged?.Invoke(true);
@@ -92,23 +92,23 @@ namespace DtlsUdpBlazorApp.Services
         }
 
         /// <summary>
-        /// 停止UDP服务器
-        /// </summary>
-        public async Task StopServerAsync()
-        {
-            lock (_lock)
-            {
-                if (_udpServer == null || !_isServerRunning)
-                {
-                    _logger.LogWarning("服务器未运行");
-                    return;
-                }
-            }
+    /// 停止UDP服务器
+    /// </summary>
+    public async Task StopServerAsync()
+    {    
+        lock (_lock)
+        {    
+            if (_udpServer == null || !_isServerRunning)
+            {    
+                _logger.LogWarning("服务器未运行");
+                return;    
+            }    
+        }    
 
-            try
-            {
-                await _udpServer.StopAsync();
-                _isServerRunning = false;
+        try
+        {    
+            _udpServer.Stop();
+            _isServerRunning = false;
                 _logger.LogInformation("UDP服务器已停止");
                 
                 lock (_lock)
@@ -148,10 +148,15 @@ namespace DtlsUdpBlazorApp.Services
                 if (_udpServer == null)
                     return;
 
-                var session = _udpServer.FindSessionById(sessionId);
+                // 查找会话
+                UdpSession? session = null;
+                if (_udpServer.Sessions.TryGetValue(sessionId, out var foundSession))
+                {
+                    session = foundSession;
+                }
                 if (session != null)
                 {
-                    _udpServer.DisconnectSession(session);
+                    _udpServer.DisconnectClient(sessionId);
                 }
             }
         }
@@ -180,7 +185,9 @@ namespace DtlsUdpBlazorApp.Services
                     Sender = "服务器",
                     Timestamp = DateTime.Now,
                     Direction = MessageDirection.Outgoing,
-                    IsBroadcast = true
+                    IsBroadcast = true,
+                    RemoteEndpoint = "所有客户端",
+                    SessionId = "broadcast"
                 });
             }
             catch (Exception ex)
@@ -188,6 +195,85 @@ namespace DtlsUdpBlazorApp.Services
                 _logger.LogError(ex, "广播消息失败");
                 throw;
             }
+        }
+
+        /// <summary>
+        /// 发送消息给特定会话
+        /// </summary>
+        public async Task SendMessageToSessionAsync(string sessionId, string message)
+        {    
+            lock (_lock)
+            {    
+                if (_udpServer == null || !_isServerRunning)
+                {    
+                    _logger.LogWarning("服务器未运行，无法发送消息");
+                    return;    
+                }    
+            }    
+
+            try
+            {    
+                // 查找会话
+                UdpSession? session = null;
+                if (_udpServer.Sessions.TryGetValue(sessionId, out var foundSession))
+                {
+                    session = foundSession;
+                }
+                if (session != null)
+                {    
+                    // 使用SendToClientAsync方法发送消息
+                    await _udpServer.SendToClientAsync(sessionId, message);
+                    // 添加到消息历史
+                    AddToMessageHistory(new MessageInfo
+                    {    
+                        Message = message,
+                        Sender = "服务器",
+                        Timestamp = DateTime.Now,
+                        Direction = MessageDirection.Outgoing,
+                        SessionId = sessionId,
+                        RemoteEndpoint = session.RemoteEndPoint?.ToString() ?? "未知地址"
+                    });    
+                }    
+            }    
+            catch (Exception ex)
+            {    
+                _logger.LogError(ex, "发送消息失败");
+                throw;    
+            }    
+        }
+
+        /// <summary>
+        /// 断开特定会话
+        /// </summary>
+        public async Task DisconnectSessionAsync(string sessionId)
+        {    
+            lock (_lock)
+            {    
+                if (_udpServer == null || !_isServerRunning)
+                {    
+                    _logger.LogWarning("服务器未运行，无法断开会话");
+                    return;    
+                }    
+            }    
+
+            try
+            {    
+                // 查找会话
+                UdpSession? session = null;
+                if (_udpServer.Sessions.TryGetValue(sessionId, out var foundSession))
+                {
+                    session = foundSession;
+                }
+                if (session != null)
+                {    
+                    _udpServer.DisconnectClient(sessionId);
+                }    
+            }    
+            catch (Exception ex)
+            {    
+                _logger.LogError(ex, "断开会话失败");
+                throw;    
+            }    
         }
 
         #endregion
@@ -209,8 +295,8 @@ namespace DtlsUdpBlazorApp.Services
 
                 EnableDtls = enableDtls;
                 
-                // 创建并配置客户端
-                _udpClient = new DtlsUdpClient(enableDtls);
+                // 创建并配置客户端（注意参数顺序：localPort在前，enableDtls在后）
+                _udpClient = new DtlsUdpClient(0, enableDtls);
                 
                 // 注册事件处理程序
                 _udpClient.MessageReceived += OnClientMessageReceived;
@@ -221,6 +307,21 @@ namespace DtlsUdpBlazorApp.Services
                 await _udpClient.ConnectAsync(serverHost, serverPort);
                 _isClientConnected = true;
                 _logger.LogInformation($"客户端已连接到服务器 {serverHost}:{serverPort}, DTLS: {enableDtls}");
+                
+                // 创建客户端会话信息
+                UdpSessionInfo sessionInfo = new UdpSessionInfo
+                {
+                    SessionId = "client",
+                    RemoteEndPoint = $"{serverHost}:{serverPort}", // 使用连接时的主机和端口
+                    ConnectedTime = DateTime.Now,
+                    LastActivityTime = DateTime.Now
+                };
+                
+                lock (_lock)
+                {
+                    ActiveSessions.Add(sessionInfo);
+                }
+                
                 ClientStatusChanged?.Invoke(true);
             }
             catch (Exception ex)
@@ -234,24 +335,24 @@ namespace DtlsUdpBlazorApp.Services
         /// 断开与服务器的连接
         /// </summary>
         public async Task DisconnectFromServerAsync()
-        {
-            lock (_lock)
-            {
-                if (_udpClient == null || !_isClientConnected)
-                {
-                    _logger.LogWarning("客户端未连接");
-                    return;
-                }
-            }
+    {    
+        lock (_lock)
+        {    
+            if (_udpClient == null || !_isClientConnected)
+            {    
+                _logger.LogWarning("客户端未连接");
+                return;    
+            }    
+        }    
 
-            try
-            {
-                await _udpClient.DisconnectAsync();
-                _isClientConnected = false;
-                _logger.LogInformation("客户端已断开连接");
-                ClientStatusChanged?.Invoke(false);
-            }
-            catch (Exception ex)
+        try
+        {    
+            _udpClient.Disconnect();
+            _isClientConnected = false;
+            _logger.LogInformation("客户端已断开连接");
+            ClientStatusChanged?.Invoke(false);
+        }
+        catch (Exception ex)
             {
                 _logger.LogError(ex, "断开连接失败");
                 throw;
@@ -294,7 +395,8 @@ namespace DtlsUdpBlazorApp.Services
                     Sender = ClientName,
                     Timestamp = DateTime.Now,
                     Direction = MessageDirection.Outgoing,
-                    RemoteEndpoint = _udpClient.RemoteEndPoint?.ToString()
+                    RemoteEndpoint = "服务器", // 移除对不存在的RemoteEndPoint属性的引用
+                    SessionId = "client"
                 });
             }
             catch (Exception ex)
@@ -308,12 +410,12 @@ namespace DtlsUdpBlazorApp.Services
 
         #region 事件处理程序
 
-        private void OnClientConnected(object sender, ClientConnectedEventArgs e)
+        private void OnClientConnected(object? sender, ClientConnectedEventArgs e)
         {
             var sessionInfo = new UdpSessionInfo
             {
                 SessionId = e.Session.Id,
-                RemoteEndPoint = e.Session.RemoteEndPoint.ToString(),
+                RemoteEndPoint = e.Session.RemoteEndPoint?.ToString() ?? "未知地址",
                 IsEncrypted = e.Session.IsEncrypted,
                 ConnectedTime = e.ConnectedTime,
                 LastActivityTime = e.ConnectedTime
@@ -328,7 +430,7 @@ namespace DtlsUdpBlazorApp.Services
             SessionConnected?.Invoke(sessionInfo);
         }
 
-        private void OnClientDisconnected(object sender, ClientDisconnectedEventArgs e)
+        private void OnClientDisconnected(object? sender, ClientDisconnectedEventArgs e)
         {
             var sessionId = e.Session.Id;
             UdpSessionInfo removedSession = null;
@@ -342,22 +444,22 @@ namespace DtlsUdpBlazorApp.Services
                 }
             }
 
-            _logger.LogInformation($"会话已断开: {e.Session.RemoteEndPoint}");
+            _logger.LogInformation($"会话已断开: {e.Session.RemoteEndPoint?.ToString() ?? "未知地址"}");
             if (removedSession != null)
             {
                 SessionDisconnected?.Invoke(removedSession);
             }
         }
 
-        private void OnServerMessageReceived(object sender, MessageReceivedEventArgs e)
+        private void OnServerMessageReceived(object? sender, MessageReceivedEventArgs e)
         {
             var messageInfo = new MessageInfo
             {
-                Message = e.Message,
-                Sender = e.Session.RemoteEndPoint.ToString(),
+                Message = e.Message ?? string.Empty, // 添加null检查
+                Sender = e.Session.RemoteEndPoint?.ToString() ?? "未知地址",
                 Timestamp = e.ReceivedTime,
                 Direction = MessageDirection.Incoming,
-                RemoteEndpoint = e.Session.RemoteEndPoint.ToString(),
+                RemoteEndpoint = e.Session.RemoteEndPoint?.ToString() ?? "未知地址",
                 SessionId = e.Session.Id
             };
 
@@ -365,15 +467,16 @@ namespace DtlsUdpBlazorApp.Services
             MessageReceived?.Invoke(messageInfo);
         }
 
-        private void OnClientMessageReceived(object sender, MessageReceivedEventArgs e)
+        private void OnClientMessageReceived(object? sender, MessageReceivedEventArgs e)
         {
             var messageInfo = new MessageInfo
             {
-                Message = e.Message,
+                Message = e.Message ?? string.Empty, // 添加null检查
                 Sender = e.Session?.RemoteEndPoint?.ToString() ?? "服务器",
                 Timestamp = e.ReceivedTime,
                 Direction = MessageDirection.Incoming,
-                RemoteEndpoint = e.Session?.RemoteEndPoint?.ToString() ?? "服务器"
+                RemoteEndpoint = e.Session?.RemoteEndPoint?.ToString() ?? "服务器",
+                SessionId = "client"
             };
 
             AddToMessageHistory(messageInfo);
@@ -491,8 +594,8 @@ namespace DtlsUdpBlazorApp.Services
     /// </summary>
     public class UdpSessionInfo
     {
-        public string SessionId { get; set; }
-        public string RemoteEndPoint { get; set; }
+        public required string SessionId { get; set; }
+        public required string RemoteEndPoint { get; set; }
         public bool IsEncrypted { get; set; }
         public DateTime ConnectedTime { get; set; }
         public DateTime LastActivityTime { get; set; }
@@ -502,16 +605,16 @@ namespace DtlsUdpBlazorApp.Services
     }
 
     /// <summary>
-    /// 消息信息
+    /// 消息信息类
     /// </summary>
     public class MessageInfo
     {
-        public string Message { get; set; }
-        public string Sender { get; set; }
+        public required string Message { get; set; }
+        public required string Sender { get; set; }
         public DateTime Timestamp { get; set; }
         public MessageDirection Direction { get; set; }
-        public string RemoteEndpoint { get; set; }
-        public string SessionId { get; set; }
+        public required string RemoteEndpoint { get; set; }
+        public required string SessionId { get; set; }
         public bool IsBroadcast { get; set; } = false;
 
         public string TimeDisplay => Timestamp.ToString("HH:mm:ss.fff");
@@ -520,7 +623,7 @@ namespace DtlsUdpBlazorApp.Services
     }
 
     /// <summary>
-    /// 消息方向
+    /// 消息方向枚举
     /// </summary>
     public enum MessageDirection
     {

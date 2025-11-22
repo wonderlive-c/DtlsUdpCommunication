@@ -31,7 +31,7 @@ namespace DtlsUdpLibrary
         /// <param name="localPort">本地端口</param>
         /// <param name="enableDtls">是否启用DTLS加密</param>
         /// <param name="certificate">证书（如果不提供，将自动生成）</param>
-        public DtlsUdpClient(int localPort = 0, bool enableDtls = false, X509Certificate2 certificate = null)
+        public DtlsUdpClient(int localPort = 0, bool enableDtls = false, X509Certificate2? certificate = null)
         {
             _localPort = localPort;
             _enableDtls = enableDtls;

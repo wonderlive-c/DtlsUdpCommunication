@@ -1,4 +1,6 @@
-@page "/udp-communication"
+@page "/"
+@using DtlsUdpBlazorApp.Services
+@using DtlsUdpLibrary
 @inject UdpCommunicationService UdpService
 @implements IDisposable
 
@@ -60,7 +62,7 @@
                         <select class="form-control" @bind="SelectedSessionId">
                             <option value="">全部会话</option>
                             @foreach (var session in Sessions) {
-                                <option value="@session.Id">@session.RemoteEndPoint.ToString()</option>
+                                <option value="@session.SessionId">@session.RemoteEndPoint.ToString()</option>
                             }
                         </select>
                     </div>
@@ -95,9 +97,9 @@
                         <tbody>
                             @foreach (var session in Sessions) {
                                 <tr>
-                                    <td>@session.Id</td>
+                                    <td>@session.SessionId</td>
                                     <td>@session.RemoteEndPoint.ToString()</td>
-                                    <td>@session.CreationTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                    <td>@session.ConnectedTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
                                     <td>@session.LastActivityTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
                                     <td>
                                         <span class="badge @(session.IsEncrypted ? "bg-success" : "bg-secondary")">
@@ -105,7 +107,7 @@
                                         </span>
                                     </td>
                                     <td>
-                                        <button class="btn btn-sm btn-danger" @onclick="() => DisconnectSession(session.Id)">断开</button>
+                                        <button class="btn btn-sm btn-danger" @onclick="() => DisconnectSession(session.SessionId)">断开</button>
                                     </td>
                                 </tr>
                             }
@@ -152,16 +154,16 @@
     private List<UdpSessionInfo> Sessions { get; set; } = new();
 
     protected override void OnInitialized() {
-        // 订阅消息接收事件
+        base.OnInitialized();
+        // 订阅事件
         UdpService.MessageReceived += HandleMessageReceived;
-        UdpService.ClientConnected += HandleSessionConnected;
-        UdpService.ClientDisconnected += HandleSessionDisconnected;
-        UdpService.SessionUpdated += HandleSessionUpdated;
+        UdpService.SessionConnected += HandleSessionConnected;
+        UdpService.SessionDisconnected += HandleSessionDisconnected;
     }
 
     private async Task StartServer() {
         try {
-            await UdpService.StartServerAsync(LocalIpAddress, LocalPort, ServerEnableDtls);
+            await UdpService.StartServerAsync(LocalPort, ServerEnableDtls);
             ServerRunning = true;
             // 重置会话列表
             Sessions.Clear();
@@ -238,46 +240,37 @@
         }
     }
 
-    private void HandleMessageReceived(object sender, MessageReceivedEventArgs e) {
-        // 更新会话的最后活动时间
-        var session = Sessions.FirstOrDefault(s => s.Id == e.SessionId);
-        if (session != null) {
-            session.LastActivityTime = DateTime.Now;
-        }
-        
-        MessageHistory.Add(new UdpMessage {
-            Content = e.Message,
-            IsOutgoing = false,
-            Timestamp = DateTime.Now,
-            SessionId = e.SessionId
+    private void HandleMessageReceived(DtlsUdpBlazorApp.Services.MessageInfo msgInfo) {
+         // 更新会话的最后活动时间
+         var session = Sessions.FirstOrDefault(s => s.SessionId == msgInfo.SessionId);
+         if (session != null) {
+             session.LastActivityTime = DateTime.Now;
+         }
+         
+         MessageHistory.Add(new UdpMessage {
+             Content = msgInfo.Message,
+             IsOutgoing = false,
+             Timestamp = msgInfo.Timestamp,
+             SessionId = msgInfo.SessionId ?? ""
+         });
+         StateHasChanged();
+     }
+
+    private void HandleSessionConnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo) {
+        Sessions.Add(new UdpSessionInfo {
+            SessionId = sessionInfo.SessionId,
+            RemoteEndPoint = sessionInfo.RemoteEndPoint,
+            ConnectedTime = sessionInfo.ConnectedTime,
+            LastActivityTime = sessionInfo.LastActivityTime,
+            IsEncrypted = sessionInfo.IsEncrypted
         });
         StateHasChanged();
     }
 
-    private void HandleSessionConnected(object sender, ClientConnectedEventArgs e) {
-        var sessionInfo = new UdpSessionInfo {
-            Id = e.Session.Id,
-            RemoteEndPoint = e.Session.RemoteEndPoint.ToString(),
-            CreationTime = e.ConnectedTime,
-            LastActivityTime = e.ConnectedTime,
-            IsEncrypted = e.Session.IsEncrypted
-        };
-        Sessions.Add(sessionInfo);
-        StateHasChanged();
-    }
-
-    private void HandleSessionDisconnected(object sender, ClientDisconnectedEventArgs e) {
-        var session = Sessions.FirstOrDefault(s => s.Id == e.Session.Id);
+    private void HandleSessionDisconnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo) {
+        var session = Sessions.FirstOrDefault(s => s.SessionId == sessionInfo.SessionId);
         if (session != null) {
             Sessions.Remove(session);
-            StateHasChanged();
-        }
-    }
-
-    private void HandleSessionUpdated(object sender, SessionEventArgs e) {
-        var index = Sessions.FindIndex(s => s.Id == e.Session.Id);
-        if (index >= 0) {
-            Sessions[index].LastActivityTime = DateTime.Now;
             StateHasChanged();
         }
     }
@@ -298,27 +291,30 @@
         StateHasChanged();
     }
 
+
+
     public void Dispose() {
         UdpService.MessageReceived -= HandleMessageReceived;
-        UdpService.ClientConnected -= HandleSessionConnected;
-        UdpService.ClientDisconnected -= HandleSessionDisconnected;
-        UdpService.SessionUpdated -= HandleSessionUpdated;
+        UdpService.SessionConnected -= HandleSessionConnected;
+        UdpService.SessionDisconnected -= HandleSessionDisconnected;
     }
 
     // 消息模型
     private class UdpMessage {
-        public string Content { get; set; }
+        public required string Content { get; set; }
         public bool IsOutgoing { get; set; }
         public DateTime Timestamp { get; set; }
-        public string SessionId { get; set; }
+        public required string SessionId { get; set; }
     }
 
     // 会话信息模型
     public class UdpSessionInfo {
-        public string Id { get; set; }
-        public string RemoteEndPoint { get; set; }
-        public DateTime CreationTime { get; set; }
+        public required string SessionId { get; set; } // 从Id改为SessionId
+        public required string RemoteEndPoint { get; set; }
+        public DateTime ConnectedTime { get; set; } // 从CreationTime改为ConnectedTime
         public DateTime LastActivityTime { get; set; }
         public bool IsEncrypted { get; set; }
+        public string Status => IsEncrypted ? "加密连接" : "未加密连接";
+        public string ConnectionDuration => (DateTime.Now - ConnectedTime).ToString(@"hh\:mm\:ss");
     }
 }

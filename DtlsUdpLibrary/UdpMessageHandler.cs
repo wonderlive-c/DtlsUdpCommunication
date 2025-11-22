@@ -44,7 +44,7 @@ namespace DtlsUdpLibrary
         /// <param name="level">日志级别</param>
         /// <param name="message">日志消息</param>
         /// <param name="exception">异常信息（可选）</param>
-        public static void LogUdpOperation(string level, string message, Exception exception = null)
+        public static void LogUdpOperation(string level, string message, Exception? exception = null)
         {
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] [{level}] {message}");
             if (exception != null)

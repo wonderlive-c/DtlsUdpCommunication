@@ -16,7 +16,7 @@ namespace DtlsUdpLibrary
     {
         private readonly MultithreadEventLoopGroup _group;
         private readonly Bootstrap _bootstrap;
-        private IChannel _channel;
+        private IChannel? _channel;
         private readonly int _localPort;
         private bool _isDisposed = false;
         

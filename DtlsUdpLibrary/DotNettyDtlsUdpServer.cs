@@ -29,9 +29,6 @@ namespace DtlsUdpLibrary
         /// <summary>
         /// 构造函数
         /// </summary>
-        /// <param name="port">监听端口</param>
-        /// <param name="enableDtls">是否启用DTLS加密</param>
-        /// <param name="certificate">证书（如果不提供，将自动生成）</param>
         public DotNettyDtlsUdpServer(int port, bool enableDtls = false, X509Certificate2? certificate = null)
         {
             _port = port;
@@ -53,22 +50,11 @@ namespace DtlsUdpLibrary
         /// </summary>
         public async Task StartAsync()
         {
-            if (_isDisposed)
-                throw new ObjectDisposedException(nameof(DotNettyDtlsUdpServer));
+            if (_isDisposed) throw new ObjectDisposedException(nameof(DotNettyDtlsUdpServer));
+            if (_isRunning) return;
 
-            if (_isRunning)
-                return;
-
-            try
-            {
-                await _udpTransport.StartAsync();
-                _isRunning = true;
-                Console.WriteLine($"基于DotNetty的UDP服务器已启动，监听端口: {_port}，加密模式: {(_enableDtls ? "DTLS加密" : "未加密")}");
-            }
-            catch (Exception ex)
-            {
-                throw new Exception($"服务器启动失败: {ex.Message}", ex);
-            }
+            await _udpTransport.StartAsync();
+            _isRunning = true;
         }
 
         /// <summary>
@@ -76,28 +62,15 @@ namespace DtlsUdpLibrary
         /// </summary>
         public async Task StopAsync()
         {
-            if (!_isRunning || _isDisposed)
-                return;
+            if (!_isRunning || _isDisposed) return;
 
-            try
-            {
-                await _udpTransport.StopAsync();
-                _isRunning = false;
-                
-                // 清理所有会话
-                foreach (var session in _sessions.Values)
-                {
-                    session.Dispose();
-                }
-                _sessions.Clear();
-                _dtlsHandlers.Clear();
-                
-                Console.WriteLine($"UDP服务器已停止");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"停止服务器时发生错误: {ex.Message}");
-            }
+            await _udpTransport.StopAsync();
+            _isRunning = false;
+            
+            // 清理所有会话
+            foreach (var session in _sessions.Values) session.Dispose();
+            _sessions.Clear();
+            _dtlsHandlers.Clear();
         }
 
         /// <summary>
@@ -105,62 +78,50 @@ namespace DtlsUdpLibrary
         /// </summary>
         private void OnMessageReceived(object? sender, UdpMessageReceivedEventArgs e)
         {
-            if (_isDisposed || !_isRunning)
-                return;
+            if (_isDisposed || !_isRunning) return;
 
-            try
+            byte[] data = e.Data;
+            string clientId = e.Sender.ToString();
+            
+            // 检查并创建会话
+            if (!_sessions.ContainsKey(clientId))
             {
-                byte[] data = e.Data;
-                EndPoint remoteEndPoint = e.Sender;
+                var newSession = new UdpSession(null, e.Sender);
+                _sessions.TryAdd(clientId, newSession);
                 
-                string clientId = remoteEndPoint.ToString();
-                
-                // 检查是否是新客户端
-                if (!_sessions.ContainsKey(clientId))
+                // 创建DTLS处理器（如果启用）
+                if (_enableDtls && _certificate != null)
                 {
-                    // 创建新会话
-                    UdpSession session = new UdpSession(null, remoteEndPoint);
-                    _sessions.TryAdd(clientId, session);
-                    
-                    // 如果启用了DTLS，为客户端创建DTLS处理器
-                    if (_enableDtls && _certificate != null)
-                    {
-                        DtlsHandler dtlsHandler = new DtlsHandler(_certificate, true);
-                        _dtlsHandlers.TryAdd(clientId, dtlsHandler);
-                        session.SetDtlsHandler(dtlsHandler);
-                    }
-                    
-                    // 触发客户端连接事件
-                    OnClientConnected(session);
+                    var handler = new DtlsHandler(_certificate, true);
+                    _dtlsHandlers.TryAdd(clientId, handler);
+                    newSession.SetDtlsHandler(handler);
                 }
                 
-                // 获取会话
-                if (_sessions.TryGetValue(clientId, out UdpSession? existingSession))
-                {
-                    // 更新最后活动时间
-                    existingSession.LastActivityTime = DateTime.Now;
-                    
-                    // 处理数据
-                    if (_enableDtls && _dtlsHandlers.TryGetValue(clientId, out DtlsHandler? handler))
-                    {
-                        // 使用DtlsHandler的ProcessData方法处理数据
-                        byte[]? processedData = handler.ProcessData(data);
-                        if (processedData != null && processedData.Length > 0)
-                        {
-                            // 触发消息接收事件
-                            OnMessageReceived(existingSession, processedData);
-                        }
-                    }
-                    else
-                    {
-                        // 直接触发消息接收事件
-                        OnMessageReceived(existingSession, data);
-                    }
-                }
+                // 触发连接事件
+                ClientConnected?.Invoke(this, new ClientConnectedEventArgs(newSession));
             }
-            catch (Exception ex)
+            
+            // 处理数据
+            if (_sessions.TryGetValue(clientId, out UdpSession? session))
             {
-                Console.WriteLine($"处理接收到的消息时发生错误: {ex.Message}");
+                session.LastActivityTime = DateTime.Now;
+                
+                // DTLS数据处理
+                if (_enableDtls && _dtlsHandlers.TryGetValue(clientId, out DtlsHandler? handler))
+                {
+                    var processedData = handler.ProcessData(data);
+                    if (processedData != null && processedData.Length > 0)
+                    {
+                        string message = Encoding.UTF8.GetString(processedData);
+                        MessageReceived?.Invoke(this, new MessageReceivedEventArgs(message, session.Id));
+                    }
+                }
+                else
+                {
+                    // 非加密数据处理
+                    string message = Encoding.UTF8.GetString(data);
+                    MessageReceived?.Invoke(this, new MessageReceivedEventArgs(message, session.Id));
+                }
             }
         }
 
@@ -169,71 +130,39 @@ namespace DtlsUdpLibrary
         /// </summary>
         public async Task SendToSessionAsync(string sessionId, byte[] data)
         {
-            if (_isDisposed)
-                throw new ObjectDisposedException(nameof(DotNettyDtlsUdpServer));
+            if (_isDisposed) throw new ObjectDisposedException(nameof(DotNettyDtlsUdpServer));
+            if (!_isRunning) throw new InvalidOperationException("服务器未运行");
 
-            if (!_isRunning)
-                throw new InvalidOperationException("服务器未运行");
+            // 查找会话
+            var session = _sessions.Values.FirstOrDefault(s => s.Id == sessionId);
+            if (session == null) throw new ArgumentException($"会话ID不存在: {sessionId}");
 
-            try
-            {
-                // 查找会话
-                var session = _sessions.FirstOrDefault(s => s.Value.Id == sessionId).Value;
-                if (session == null)
-                {
-                    throw new ArgumentException($"会话ID不存在: {sessionId}");
-                }
-
-                await SendToSessionAsync(session, data);
-            }
-            catch (Exception ex)
-            {
-                throw new Exception($"发送消息失败: {ex.Message}", ex);
-            }
-        }
-
-        /// <summary>
-        /// 发送数据到指定会话
-        /// </summary>
-        private async Task SendToSessionAsync(UdpSession session, byte[] data)
-        {
-            string clientId = session.Id;
+            string clientKey = session.RemoteEndPoint.ToString();
+            byte[] sendData = data;
             
-            try
+            // DTLS加密（如果启用）
+            if (_enableDtls && _dtlsHandlers.TryGetValue(clientKey, out DtlsHandler? handler))
             {
-                byte[] sendData = data;
-                
-                // 如果启用了DTLS，使用正确的Encrypt方法加密数据
-                if (_enableDtls && _dtlsHandlers.TryGetValue(session.RemoteEndPoint.ToString(), out DtlsHandler? handler))
+                try
                 {
-                    try
-                    {
-                        sendData = handler.Encrypt(data);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        // 如果握手未完成，先发送握手请求
-                        sendData = Encoding.UTF8.GetBytes("HELLO_DTLS");
-                    }
+                    sendData = handler.Encrypt(data);
                 }
-                
-                // 使用DotNettyUdpTransport发送数据
-                await _udpTransport.SendAsync(session.RemoteEndPoint, sendData);
+                catch (InvalidOperationException)
+                {
+                    // 握手未完成时发送握手请求
+                    sendData = Encoding.UTF8.GetBytes("HELLO_DTLS");
+                }
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"发送消息到会话 {clientId} 失败: {ex.Message}");
-                throw;
-            }
+            
+            // 发送数据
+            await _udpTransport.SendAsync(session.RemoteEndPoint, sendData);
         }
 
         /// <summary>
         /// 根据ID查找会话
         /// </summary>
-        public UdpSession? FindSessionById(string sessionId)
-        {
-            return _sessions.Values.FirstOrDefault(s => s.Id == sessionId);
-        }
+        public UdpSession? FindSessionById(string sessionId) => 
+            _sessions.Values.FirstOrDefault(s => s.Id == sessionId);
 
         /// <summary>
         /// 断开指定会话
@@ -246,38 +175,9 @@ namespace DtlsUdpLibrary
                 _sessions.TryRemove(sessionEntry.Key, out _);
                 _dtlsHandlers.TryRemove(sessionEntry.Key, out _);
                 
-                // 触发断开连接事件
-                OnClientDisconnected(sessionEntry.Value);
-                
-                // 释放会话资源
+                ClientDisconnected?.Invoke(this, new ClientDisconnectedEventArgs(sessionEntry.Value));
                 sessionEntry.Value.Dispose();
             }
-        }
-
-        /// <summary>
-        /// 触发客户端连接事件
-        /// </summary>
-        private void OnClientConnected(UdpSession session)
-        {
-            ClientConnected?.Invoke(this, new ClientConnectedEventArgs(session));
-        }
-
-        /// <summary>
-        /// 触发客户端断开连接事件
-        /// </summary>
-        private void OnClientDisconnected(UdpSession session)
-        {
-            ClientDisconnected?.Invoke(this, new ClientDisconnectedEventArgs(session));
-        }
-
-        /// <summary>
-        /// 触发消息接收事件
-        /// </summary>
-        private void OnMessageReceived(UdpSession session, byte[] data)
-        {
-            // 假设MessageReceivedEventArgs构造函数需要字符串参数
-            string message = Encoding.UTF8.GetString(data);
-            MessageReceived?.Invoke(this, new MessageReceivedEventArgs(message, session.Id));
         }
 
         /// <summary>

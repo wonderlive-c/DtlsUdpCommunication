@@ -155,23 +155,26 @@ namespace DtlsUdpLibrary
                 if (potentialHandshake == "HELLO_DTLS")
                 {
                     // 处理握手
-                    byte[] response = _dtlsHandler.ProcessData(data);
-                    if (response != null)
+                    if (_dtlsHandler != null)
                     {
-                        _server.SendTo(response, _remoteEndPoint);
+                        byte[]? response = _dtlsHandler.ProcessData(data);
+                        if (response != null && _server != null)
+                        {
+                            _server.SendTo(response, _remoteEndPoint);
+                        }
                     }
                     return null;
                 }
                 else if (potentialHandshake.StartsWith("DTLS_ESTABLISHED"))
                 {
                     // 处理握手响应
-                    _dtlsHandler.ProcessData(data);
+                    _dtlsHandler?.ProcessData(data);
                     return null;
                 }
                 else if (_dtlsHandler.IsHandshakeComplete)
                 {
                     // 处理加密数据
-                    return _dtlsHandler.ProcessData(data);
+                    return _dtlsHandler.ProcessData(data) ?? Array.Empty<byte>();
                 }
                 return null;
             }

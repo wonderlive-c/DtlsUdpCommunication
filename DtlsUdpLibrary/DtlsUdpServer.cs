@@ -34,7 +34,7 @@ namespace DtlsUdpLibrary
         /// <param name="port">监听端口</param>
         /// <param name="enableDtls">是否启用DTLS加密</param>
         /// <param name="certificate">证书（如果不提供，将自动生成）</param>
-        public DtlsUdpServer(int port, bool enableDtls = false, X509Certificate2 certificate = null)
+        public DtlsUdpServer(int port, bool enableDtls = false, X509Certificate2? certificate = null)
         {
             _port = port;
             _enableDtls = enableDtls;
@@ -290,7 +290,7 @@ namespace DtlsUdpLibrary
         /// 断开客户端连接
         /// </summary>
         /// <param name="clientId">客户端ID</param>
-        public void DisconnectClient(string clientId)
+        public void DisconnectClient(string? clientId)
         {
             if (_sessions.TryRemove(clientId, out UdpSession session))
             {
