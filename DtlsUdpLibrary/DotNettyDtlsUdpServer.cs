@@ -113,14 +113,16 @@ namespace DtlsUdpLibrary
                     if (processedData != null && processedData.Length > 0)
                     {
                         string message = Encoding.UTF8.GetString(processedData);
-                        MessageReceived?.Invoke(this, new MessageReceivedEventArgs(message, session.Id));
+                        // 使用服务器模式的构造函数（session在前，message在后）
+                        MessageReceived?.Invoke(this, new MessageReceivedEventArgs(session, message));
                     }
                 }
                 else
                 {
                     // 非加密数据处理
                     string message = Encoding.UTF8.GetString(data);
-                    MessageReceived?.Invoke(this, new MessageReceivedEventArgs(message, session.Id));
+                    // 使用服务器模式的构造函数（session在前，message在后）
+                    MessageReceived?.Invoke(this, new MessageReceivedEventArgs(session, message));
                 }
             }
         }

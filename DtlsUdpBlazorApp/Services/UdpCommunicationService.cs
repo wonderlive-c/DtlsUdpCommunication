@@ -457,11 +457,11 @@ namespace DtlsUdpBlazorApp.Services
             var messageInfo = new MessageInfo
             {
                 Message = e.Message ?? string.Empty, // 添加null检查
-                Sender = e.Session.RemoteEndPoint?.ToString() ?? "未知地址",
+                Sender = e.Session?.RemoteEndPoint?.ToString() ?? "未知地址", // 添加Session的null检查
                 Timestamp = e.ReceivedTime,
                 Direction = MessageDirection.Incoming,
-                RemoteEndpoint = e.Session.RemoteEndPoint?.ToString() ?? "未知地址",
-                SessionId = e.Session.Id
+                RemoteEndpoint = e.Session?.RemoteEndPoint?.ToString() ?? "未知地址", // 添加Session的null检查
+                SessionId = e.Session?.Id ?? string.Empty // 添加Session的null检查
             };
 
             AddToMessageHistory(messageInfo);
