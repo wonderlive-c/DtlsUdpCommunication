@@ -1,4 +1,9 @@
-using System; using System.Collections.Generic; using System.Threading.Tasks; using Microsoft.AspNetCore.Components.Server.Circuits; using Microsoft.Extensions.Logging;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DtlsUdpBlazorApp.Services
 {
@@ -9,12 +14,15 @@ namespace DtlsUdpBlazorApp.Services
     {
         private readonly ILogger<UdpCircuitHandler> _logger;
         private static readonly Dictionary<string, Circuit> _circuits = new Dictionary<string, Circuit>();
-        private readonly UdpCommunicationService _udpService;
+        private readonly IServiceProvider _serviceProvider;
+        
+        // 使用属性来延迟获取UDP服务，避免循环依赖
+        private UdpCommunicationService _udpService => _serviceProvider.GetRequiredService<UdpCommunicationService>();
 
-        public UdpCircuitHandler(ILogger<UdpCircuitHandler> logger, UdpCommunicationService udpService)
+        public UdpCircuitHandler(ILogger<UdpCircuitHandler> logger, IServiceProvider serviceProvider)
         {
             _logger = logger;
-            _udpService = udpService;
+            _serviceProvider = serviceProvider;
         }
 
         /// <summary>

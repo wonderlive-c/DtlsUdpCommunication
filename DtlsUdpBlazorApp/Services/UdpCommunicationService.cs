@@ -1,12 +1,13 @@
-using System; 
-using System.Collections.Generic; 
-using System.Linq; 
-using System.Net; 
-using System.Security.Cryptography.X509Certificates; 
-using System.Threading.Tasks; 
-using DtlsUdpLibrary; 
-using Microsoft.AspNetCore.Components.Server.Circuits; 
-using Microsoft.Extensions.Hosting; 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Tasks;
+using DtlsUdpLibrary;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace DtlsUdpBlazorApp.Services
@@ -17,7 +18,7 @@ namespace DtlsUdpBlazorApp.Services
     public class UdpCommunicationService : IHostedService, IDisposable
     {
         private readonly ILogger<UdpCommunicationService> _logger;
-        private readonly CircuitHandler _circuitHandler;
+        private readonly IServiceProvider _serviceProvider;
         private DtlsUdpServer? _udpServer;
         private DtlsUdpClient? _udpClient;
         private bool _isServerRunning = false;
@@ -44,10 +45,10 @@ namespace DtlsUdpBlazorApp.Services
         public event Action<bool>? ServerStatusChanged;
         public event Action<bool>? ClientStatusChanged;
 
-        public UdpCommunicationService(ILogger<UdpCommunicationService> logger, CircuitHandler circuitHandler)
+        public UdpCommunicationService(ILogger<UdpCommunicationService> logger, IServiceProvider serviceProvider)
         {
             _logger = logger;
-            _circuitHandler = circuitHandler;
+            _serviceProvider = serviceProvider;
         }
 
         #region 服务器相关方法
