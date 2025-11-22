@@ -15,6 +15,9 @@ builder.Services.AddSingleton<WeatherForecastService>();
 builder.Services.AddSingleton<UdpCommunicationService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UdpCommunicationService>());
 
+// 注册证书管理服务
+builder.Services.AddSingleton<CertificateManagerService>();
+
 // 注册电路处理器
 builder.Services.AddScoped<CircuitHandler, UdpCircuitHandler>();
 

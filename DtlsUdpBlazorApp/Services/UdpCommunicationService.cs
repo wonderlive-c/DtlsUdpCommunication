@@ -34,6 +34,44 @@ namespace DtlsUdpBlazorApp.Services
         // DTLS加密配置
         public DtlsEncryptionOptions? EncryptionOptions { get; set; } = new DtlsEncryptionOptions();
         public DtlsHandshakeOptions? HandshakeOptions { get; set; } = new DtlsHandshakeOptions();
+        
+        /// <summary>
+        /// 当前使用的证书
+        /// </summary>
+        private X509Certificate2? _certificate { get; set; }
+        
+        /// <summary>
+        /// 设置证书
+        /// </summary>
+        /// <param name="certificate">要使用的X509证书</param>
+        public Task SetCertificateAsync(X509Certificate2 certificate)
+        {
+            lock (_lock)
+            {
+                _certificate = certificate;
+                // 如果服务器正在运行，需要更新服务器的证书
+                if (_isServerRunning && _udpServer != null)
+                {
+                    // 这里可以添加更新运行中服务器证书的逻辑
+                    // 注意：在实际应用中，可能需要重启服务器来应用新证书
+                }
+            }
+            _logger.LogInformation("证书已设置");
+            return Task.CompletedTask;
+        }
+        
+        /// <summary>
+        /// 清除当前证书
+        /// </summary>
+        public Task ClearCertificateAsync()
+        {
+            lock (_lock)
+            {
+                _certificate = null;
+            }
+            _logger.LogInformation("证书已清除");
+            return Task.CompletedTask;
+        }
 
         // 会话管理
         public List<UdpSessionInfo> ActiveSessions { get; private set; } = new List<UdpSessionInfo>();
@@ -74,11 +112,29 @@ namespace DtlsUdpBlazorApp.Services
                 ServerPort = port;
                 EnableDtls = enableDtls;
                 // 更新配置选项
-                if (encryptionOptions != null) EncryptionOptions = encryptionOptions;
-                if (handshakeOptions != null) HandshakeOptions = handshakeOptions;
+            if (encryptionOptions != null) EncryptionOptions = encryptionOptions;
+            if (handshakeOptions != null) HandshakeOptions = handshakeOptions;
 
-                // 创建并配置服务器，传递加密参数
-                _udpServer = new DtlsUdpServer(port, enableDtls, null, EncryptionOptions, HandshakeOptions);
+            // 如果启用DTLS但没有证书，自动生成一个自签名证书
+            if (enableDtls && _certificate == null)
+            {
+                _logger.LogInformation("启用DTLS但没有证书，自动生成自签名证书");
+                
+                // 创建加密选项
+                var certEncryptionOptions = new DtlsEncryptionOptions
+                {
+                    CertificateRsaKeySize = 2048,
+                    CertificateValidityDays = 365
+                };
+                
+                // 使用正确的参数调用
+                _certificate = DtlsCryptoHelper.GenerateSelfSignedCertificate(
+                    subjectName: "localhost",
+                    options: certEncryptionOptions);
+            }
+            
+            // 创建并配置服务器，传递加密参数
+            _udpServer = new DtlsUdpServer(port, enableDtls, _certificate, EncryptionOptions, HandshakeOptions);
                 
                 // 注册事件处理程序
                 _udpServer.ClientConnected += OnClientConnected;
@@ -329,12 +385,30 @@ namespace DtlsUdpBlazorApp.Services
                 }
 
                 EnableDtls = enableDtls;
-                // 更新配置选项
-                if (encryptionOptions != null) EncryptionOptions = encryptionOptions;
-                if (handshakeOptions != null) HandshakeOptions = handshakeOptions;
+            // 更新配置选项
+            if (encryptionOptions != null) EncryptionOptions = encryptionOptions;
+            if (handshakeOptions != null) HandshakeOptions = handshakeOptions;
+
+            // 如果启用DTLS但没有证书，自动生成一个自签名证书
+            if (enableDtls && _certificate == null)
+            {
+                _logger.LogInformation("启用DTLS但没有证书，自动生成自签名证书");
                 
-                // 创建并配置客户端，传递加密参数
-                _udpClient = new DtlsUdpClient(0, enableDtls, null, EncryptionOptions, HandshakeOptions);
+                // 创建加密选项
+                var certEncryptionOptions = new DtlsEncryptionOptions
+                {
+                    CertificateRsaKeySize = 2048,
+                    CertificateValidityDays = 365
+                };
+                
+                // 使用正确的参数调用
+                _certificate = DtlsCryptoHelper.GenerateSelfSignedCertificate(
+                    subjectName: "localhost",
+                    options: certEncryptionOptions);
+            }
+            
+            // 创建并配置服务器，传递加密参数
+            _udpServer = new DtlsUdpServer(ServerPort, enableDtls, _certificate, EncryptionOptions, HandshakeOptions);
                 
                 // 注册事件处理程序
                 _udpClient.MessageReceived += OnClientMessageReceived;
