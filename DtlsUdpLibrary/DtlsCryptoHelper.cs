@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -6,7 +7,50 @@ using System.Text;
 namespace DtlsUdpLibrary
 {
     /// <summary>
+    /// DTLS加密配置类
+    /// 用于配置DTLS加密的各种参数
+    /// </summary>
+    public class DtlsEncryptionOptions
+    {
+        /// <summary>
+        /// 加密算法模式
+        /// </summary>
+        public CipherMode CipherMode { get; set; } = CipherMode.CBC;
+        
+        /// <summary>
+        /// 填充模式
+        /// </summary>
+        public PaddingMode PaddingMode { get; set; } = PaddingMode.PKCS7;
+        
+        /// <summary>
+        /// 密钥长度（字节）
+        /// </summary>
+        public int KeySizeBytes { get; set; } = 32; // 默认256位
+        
+        /// <summary>
+        /// IV长度（字节）
+        /// </summary>
+        public int IvSizeBytes { get; set; } = 16; // 默认128位
+        
+        /// <summary>
+        /// 证书哈希算法
+        /// </summary>
+        public HashAlgorithmName CertificateHashAlgorithm { get; set; } = HashAlgorithmName.SHA256;
+        
+        /// <summary>
+        /// 证书有效期（天）
+        /// </summary>
+        public int CertificateValidityDays { get; set; } = 365;
+        
+        /// <summary>
+        /// 证书RSA密钥大小
+        /// </summary>
+        public int CertificateRsaKeySize { get; set; } = 2048;
+    }
+    
+    /// <summary>
     /// DTLS加密助手类
+    /// 提供证书生成、加解密和哈希计算功能
     /// </summary>
     public static class DtlsCryptoHelper
     {
@@ -14,15 +58,16 @@ namespace DtlsUdpLibrary
         /// 生成自签名证书
         /// </summary>
         /// <param name="subjectName">证书主题名称</param>
+        /// <param name="options">加密选项</param>
         /// <returns>生成的X509证书</returns>
-        public static X509Certificate2 GenerateSelfSignedCertificate(string subjectName)
+        public static X509Certificate2 GenerateSelfSignedCertificate(string subjectName, DtlsEncryptionOptions options)
         {
-            using (var rsa = RSA.Create(2048))
+            using (var rsa = RSA.Create(options.CertificateRsaKeySize))
             {
                 var request = new CertificateRequest(
                                                      $"CN={subjectName}",
                                                      rsa,
-                                                     HashAlgorithmName.SHA256,
+                                                     options.CertificateHashAlgorithm,
                                                      RSASignaturePadding.Pkcs1);
 
                 // 添加基本扩展
@@ -42,7 +87,7 @@ namespace DtlsUdpLibrary
                 // 创建证书
                 var certificate = request.CreateSelfSigned(
                                                            DateTimeOffset.Now,
-                                                           DateTimeOffset.Now.AddYears(1));
+                                                           DateTimeOffset.Now.AddDays(options.CertificateValidityDays));
 
                 // 返回可导出私钥的证书
                 return new X509Certificate2(
@@ -51,6 +96,16 @@ namespace DtlsUdpLibrary
                                             X509KeyStorageFlags.Exportable);
             }
         }
+        
+        /// <summary>
+        /// 生成自签名证书（默认选项）
+        /// </summary>
+        /// <param name="subjectName">证书主题名称</param>
+        /// <returns>生成的自签名证书</returns>
+        public static X509Certificate2 GenerateSelfSignedCertificate(string subjectName)
+        {
+            return GenerateSelfSignedCertificate(subjectName, new DtlsEncryptionOptions());
+        }
 
         /// <summary>
         /// 使用AES加密数据
@@ -58,8 +113,9 @@ namespace DtlsUdpLibrary
         /// <param name="data">要加密的数据</param>
         /// <param name="key">加密密钥</param>
         /// <param name="iv">初始化向量</param>
+        /// <param name="options">加密选项</param>
         /// <returns>加密后的数据</returns>
-        public static byte[] EncryptAes(byte[] data, byte[] key, byte[] iv)
+        public static byte[] EncryptAes(byte[] data, byte[] key, byte[] iv, DtlsEncryptionOptions options)
         {
             if (data == null || data.Length == 0) throw new ArgumentNullException(nameof(data));
 
@@ -67,16 +123,16 @@ namespace DtlsUdpLibrary
             {
                 aes.Key     = key;
                 aes.IV      = iv;
-                aes.Mode    = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
+                aes.Mode    = options.CipherMode;
+                aes.Padding = options.PaddingMode;
 
                 using (var encryptor = aes.CreateEncryptor(aes.Key, aes.IV))
                 using (System.IO.MemoryStream msEncrypt = new System.IO.MemoryStream())
                 {
                     using (System.Security.Cryptography.CryptoStream csEncrypt = new System.Security.Cryptography.CryptoStream(
-                                                                                                                               msEncrypt,
-                                                                                                                               encryptor,
-                                                                                                                               System.Security.Cryptography.CryptoStreamMode.Write))
+                                                                                                                                   msEncrypt,
+                                                                                                                                   encryptor,
+                                                                                                                                   System.Security.Cryptography.CryptoStreamMode.Write))
                     {
                         csEncrypt.Write(data, 0, data.Length);
                         csEncrypt.FlushFinalBlock();
@@ -86,6 +142,18 @@ namespace DtlsUdpLibrary
                 }
             }
         }
+        
+        /// <summary>
+        /// 使用AES加密数据（默认选项）
+        /// </summary>
+        /// <param name="data">要加密的数据</param>
+        /// <param name="key">加密密钥</param>
+        /// <param name="iv">初始化向量</param>
+        /// <returns>加密后的数据</returns>
+        public static byte[] EncryptAes(byte[] data, byte[] key, byte[] iv)
+        {
+            return EncryptAes(data, key, iv, new DtlsEncryptionOptions());
+        }
 
         /// <summary>
         /// 使用AES解密数据
@@ -93,8 +161,9 @@ namespace DtlsUdpLibrary
         /// <param name="encryptedData">要解密的数据</param>
         /// <param name="key">解密密钥</param>
         /// <param name="iv">初始化向量</param>
+        /// <param name="options">加密选项</param>
         /// <returns>解密后的数据</returns>
-        public static byte[] DecryptAes(byte[] encryptedData, byte[] key, byte[] iv)
+        public static byte[] DecryptAes(byte[] encryptedData, byte[] key, byte[] iv, DtlsEncryptionOptions options)
         {
             if (encryptedData == null || encryptedData.Length == 0) throw new ArgumentNullException(nameof(encryptedData));
 
@@ -102,15 +171,15 @@ namespace DtlsUdpLibrary
             {
                 aes.Key     = key;
                 aes.IV      = iv;
-                aes.Mode    = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
+                aes.Mode    = options.CipherMode;
+                aes.Padding = options.PaddingMode;
 
                 using (var decryptor = aes.CreateDecryptor(aes.Key, aes.IV))
                 using (System.IO.MemoryStream msDecrypt = new System.IO.MemoryStream(encryptedData))
                 using (System.Security.Cryptography.CryptoStream csDecrypt = new System.Security.Cryptography.CryptoStream(
-                                                                                                                           msDecrypt,
-                                                                                                                           decryptor,
-                                                                                                                           System.Security.Cryptography.CryptoStreamMode.Read))
+                                                                                                                                   msDecrypt,
+                                                                                                                                   decryptor,
+                                                                                                                                   System.Security.Cryptography.CryptoStreamMode.Read))
                 {
                     using (System.IO.MemoryStream resultStream = new System.IO.MemoryStream())
                     {
@@ -120,31 +189,67 @@ namespace DtlsUdpLibrary
                 }
             }
         }
+        
+        /// <summary>
+        /// 使用AES解密数据（默认选项）
+        /// </summary>
+        /// <param name="encryptedData">要解密的数据</param>
+        /// <param name="key">解密密钥</param>
+        /// <param name="iv">初始化向量</param>
+        /// <returns>解密后的数据</returns>
+        public static byte[] DecryptAes(byte[] encryptedData, byte[] key, byte[] iv)
+        {
+            return DecryptAes(encryptedData, key, iv, new DtlsEncryptionOptions());
+        }
 
         /// <summary>
         /// 生成随机密钥
+        /// </summary>
+        /// <param name="options">加密选项</param>
+        /// <returns>随机生成的密钥</returns>
+        public static byte[] GenerateRandomKey(DtlsEncryptionOptions options)
+        {
+            byte[] key = new byte[options.KeySizeBytes];
+            using (var rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(key);
+            }
+            return key;
+        }
+        
+        /// <summary>
+        /// 生成随机密钥（默认选项）
         /// </summary>
         /// <param name="size">密钥大小（字节）</param>
         /// <returns>随机生成的密钥</returns>
         public static byte[] GenerateRandomKey(int size = 32)
         {
-            byte[] key = new byte[size];
-            using (var rng = RandomNumberGenerator.Create()) { rng.GetBytes(key); }
-
-            return key;
+            return GenerateRandomKey(new DtlsEncryptionOptions { KeySizeBytes = size });
         }
 
         /// <summary>
         /// 生成随机IV
         /// </summary>
+        /// <param name="options">加密选项</param>
+        /// <returns>随机生成的IV</returns>
+        public static byte[] GenerateRandomIV(DtlsEncryptionOptions options)
+        {
+            byte[] iv = new byte[options.IvSizeBytes];
+            using (var rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(iv);
+            }
+            return iv;
+        }
+        
+        /// <summary>
+        /// 生成随机IV（默认选项）
+        /// </summary>
         /// <param name="size">IV大小（字节）</param>
         /// <returns>随机生成的IV</returns>
         public static byte[] GenerateRandomIV(int size = 16)
         {
-            byte[] iv = new byte[size];
-            using (var rng = RandomNumberGenerator.Create()) { rng.GetBytes(iv); }
-
-            return iv;
+            return GenerateRandomIV(new DtlsEncryptionOptions { IvSizeBytes = size });
         }
 
         /// <summary>

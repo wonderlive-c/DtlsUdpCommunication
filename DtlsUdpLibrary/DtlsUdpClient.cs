@@ -32,6 +32,19 @@ namespace DtlsUdpLibrary
         /// <param name="enableDtls">是否启用DTLS加密</param>
         /// <param name="certificate">证书（如果不提供，将自动生成）</param>
         public DtlsUdpClient(int localPort = 0, bool enableDtls = false, X509Certificate2? certificate = null)
+            : this(localPort, enableDtls, certificate, null, null)
+        {}
+
+        /// <summary>
+        /// 构造函数（支持加密参数配置）
+        /// </summary>
+        /// <param name="localPort">本地端口</param>
+        /// <param name="enableDtls">是否启用DTLS加密</param>
+        /// <param name="certificate">证书（如果不提供，将自动生成）</param>
+        /// <param name="encryptionOptions">加密参数配置</param>
+        /// <param name="handshakeOptions">握手参数配置</param>
+        public DtlsUdpClient(int localPort = 0, bool enableDtls = false, X509Certificate2? certificate = null,
+            DtlsEncryptionOptions? encryptionOptions = null, DtlsHandshakeOptions? handshakeOptions = null)
         {
             _localPort = localPort;
             _enableDtls = enableDtls;
@@ -41,8 +54,8 @@ namespace DtlsUdpLibrary
             // 如果启用DTLS但没有提供证书，则生成自签名证书
             if (_enableDtls)
             {
-                _certificate = certificate ?? DtlsCryptoHelper.GenerateSelfSignedCertificate($"DtlsUdpClient_{localPort}");
-                _dtlsHandler = new DtlsHandler(_certificate, false);
+                _certificate = certificate ?? DtlsCryptoHelper.GenerateSelfSignedCertificate($"DtlsUdpClient_{localPort}", encryptionOptions);
+                _dtlsHandler = new DtlsHandler(_certificate, false, handshakeOptions, encryptionOptions);
             }
         }
 

@@ -30,6 +30,10 @@ namespace DtlsUdpBlazorApp.Services
         public bool EnableDtls { get; set; } = false;
         public string? ServerName { get; set; } = "DTLS-UDP-Server";
         public string? ClientName { get; set; } = "DTLS-UDP-Client";
+        
+        // DTLS加密配置
+        public DtlsEncryptionOptions? EncryptionOptions { get; set; } = new DtlsEncryptionOptions();
+        public DtlsHandshakeOptions? HandshakeOptions { get; set; } = new DtlsHandshakeOptions();
 
         // 会话管理
         public List<UdpSessionInfo> ActiveSessions { get; private set; } = new List<UdpSessionInfo>();
@@ -56,7 +60,8 @@ namespace DtlsUdpBlazorApp.Services
         /// <summary>
         /// 启动UDP服务器
         /// </summary>
-        public async Task StartServerAsync(int port = 42000, bool enableDtls = false)
+        public async Task StartServerAsync(int port = 42000, bool enableDtls = false,
+            DtlsEncryptionOptions? encryptionOptions = null, DtlsHandshakeOptions? handshakeOptions = null)
         {
             lock (_lock)
             {
@@ -68,9 +73,12 @@ namespace DtlsUdpBlazorApp.Services
 
                 ServerPort = port;
                 EnableDtls = enableDtls;
+                // 更新配置选项
+                if (encryptionOptions != null) EncryptionOptions = encryptionOptions;
+                if (handshakeOptions != null) HandshakeOptions = handshakeOptions;
 
-                // 创建并配置服务器
-                _udpServer = new DtlsUdpServer(port, enableDtls);
+                // 创建并配置服务器，传递加密参数
+                _udpServer = new DtlsUdpServer(port, enableDtls, null, EncryptionOptions, HandshakeOptions);
                 
                 // 注册事件处理程序
                 _udpServer.ClientConnected += OnClientConnected;
@@ -309,7 +317,8 @@ namespace DtlsUdpBlazorApp.Services
         /// <summary>
         /// 连接到UDP服务器
         /// </summary>
-        public async Task ConnectToServerAsync(string serverHost, int serverPort, bool enableDtls = false)
+        public async Task ConnectToServerAsync(string serverHost, int serverPort, bool enableDtls = false,
+            DtlsEncryptionOptions? encryptionOptions = null, DtlsHandshakeOptions? handshakeOptions = null)
         {
             lock (_lock)
             {
@@ -320,9 +329,12 @@ namespace DtlsUdpBlazorApp.Services
                 }
 
                 EnableDtls = enableDtls;
+                // 更新配置选项
+                if (encryptionOptions != null) EncryptionOptions = encryptionOptions;
+                if (handshakeOptions != null) HandshakeOptions = handshakeOptions;
                 
-                // 创建并配置客户端（注意参数顺序：localPort在前，enableDtls在后）
-                _udpClient = new DtlsUdpClient(0, enableDtls);
+                // 创建并配置客户端，传递加密参数
+                _udpClient = new DtlsUdpClient(0, enableDtls, null, EncryptionOptions, HandshakeOptions);
                 
                 // 注册事件处理程序
                 _udpClient.MessageReceived += OnClientMessageReceived;

@@ -28,19 +28,19 @@ namespace DtlsUdpLibrary
 
         public bool ValidateDtlsEncryption()
         {
-            // 生成测试密钥和IV
-            byte[] testKey = DtlsCryptoHelper.GenerateRandomKey(32);
-            byte[] testIv = DtlsCryptoHelper.GenerateRandomIV(16);
+            // 使用配置选项生成密钥和IV
+            byte[] testKey = DtlsCryptoHelper.GenerateRandomKey(_encryptionOptions);
+            byte[] testIv = DtlsCryptoHelper.GenerateRandomIV(_encryptionOptions);
             string originalMessage = "This is a test message for DTLS encryption"; 
             byte[] messageBytes = Encoding.UTF8.GetBytes(originalMessage);
             
             try
             {   
                 // 测试加密
-                byte[] encryptedData = DtlsCryptoHelper.EncryptAes(messageBytes, testKey, testIv);
+                byte[] encryptedData = DtlsCryptoHelper.EncryptAes(messageBytes, testKey, testIv, _encryptionOptions);
                 
                 // 测试解密
-                byte[] decryptedData = DtlsCryptoHelper.DecryptAes(encryptedData, testKey, testIv);
+                byte[] decryptedData = DtlsCryptoHelper.DecryptAes(encryptedData, testKey, testIv, _encryptionOptions);
                 string decryptedMessage = Encoding.UTF8.GetString(decryptedData);
                 
                 // 验证解密后的消息与原始消息是否一致
@@ -53,10 +53,22 @@ namespace DtlsUdpLibrary
             }
         }
         
+        private readonly DtlsEncryptionOptions? _encryptionOptions;
+        private readonly DtlsHandshakeOptions? _handshakeOptions;
+        
         /// <summary>
         /// 构造函数
         /// </summary>
         public DotNettyDtlsUdpServer(int port, bool enableDtls = false, X509Certificate2? certificate = null)
+            : this(port, enableDtls, certificate, null, null)
+        {
+        }
+        
+        /// <summary>
+        /// 支持加密参数配置的构造函数
+        /// </summary>
+        public DotNettyDtlsUdpServer(int port, bool enableDtls = false, X509Certificate2? certificate = null,
+            DtlsEncryptionOptions? encryptionOptions = null, DtlsHandshakeOptions? handshakeOptions = null)
         {
             _port = port;
             _enableDtls = enableDtls;
@@ -64,11 +76,21 @@ namespace DtlsUdpLibrary
             _isDisposed = false;
             _udpTransport = new DotNettyUdpTransport(port);
             _udpTransport.MessageReceived += OnMessageReceived;
+            _encryptionOptions = encryptionOptions;
+            _handshakeOptions = handshakeOptions;
             
             // 如果启用DTLS但没有提供证书，则生成自签名证书
             if (_enableDtls)
             {
-                _certificate = certificate ?? DtlsCryptoHelper.GenerateSelfSignedCertificate($"DtlsUdpServer_{port}");
+                if (certificate != null)
+                {
+                    _certificate = certificate;
+                }
+                else
+                {
+                    // 使用配置选项生成证书
+                    _certificate = DtlsCryptoHelper.GenerateSelfSignedCertificate($"DtlsUdpServer_{port}", _encryptionOptions);
+                }
             }
         }
 
@@ -119,7 +141,7 @@ namespace DtlsUdpLibrary
                 // 创建DTLS处理器（如果启用）
                 if (_enableDtls && _certificate != null)
                 {
-                    var handler = new DtlsHandler(_certificate, true);
+                    var handler = new DtlsHandler(_certificate, true, _handshakeOptions, _encryptionOptions);
                     _dtlsHandlers.TryAdd(clientId, handler);
                     newSession.SetDtlsHandler(handler);
                 }

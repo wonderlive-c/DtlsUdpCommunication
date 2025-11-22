@@ -5,6 +5,50 @@ using System.Text;
 namespace DtlsUdpLibrary
 {
     /// <summary>
+    /// DTLS协议版本枚举
+    /// </summary>
+    public enum DtlsProtocolVersion
+    {
+        /// <summary>
+        /// DTLS 1.0
+        /// </summary>
+        DTLSv1_0,
+        /// <summary>
+        /// DTLS 1.2
+        /// </summary>
+        DTLSv1_2,
+        /// <summary>
+        /// DTLS 1.3
+        /// </summary>
+        DTLSv1_3
+    }
+    
+    /// <summary>
+    /// DTLS握手配置类
+    /// </summary>
+    public class DtlsHandshakeOptions
+    {
+        /// <summary>
+        /// DTLS协议版本
+        /// </summary>
+        public DtlsProtocolVersion ProtocolVersion { get; set; } = DtlsProtocolVersion.DTLSv1_2;
+        
+        /// <summary>
+        /// 是否启用会话恢复
+        /// </summary>
+        public bool EnableSessionResumption { get; set; } = true;
+        
+        /// <summary>
+        /// 握手超时时间（毫秒）
+        /// </summary>
+        public int HandshakeTimeoutMs { get; set; } = 30000;
+        
+        /// <summary>
+        /// 最大重试次数
+        /// </summary>
+        public int MaxRetries { get; set; } = 3;
+    }
+/// <summary>
     /// DTLS加密处理器
     /// 注意：这是一个简化实现，实际DTLS需要更复杂的握手流程
     /// </summary>
@@ -15,6 +59,9 @@ namespace DtlsUdpLibrary
         private bool _isHandshakeComplete;
         private byte[]? _sharedKey;
         private byte[]? _iv;
+        private readonly DtlsHandshakeOptions _handshakeOptions;
+        private readonly DtlsEncryptionOptions _encryptionOptions;
+        private int _retryCount = 0;
 
         /// <summary>
         /// 是否已建立安全连接
@@ -30,12 +77,30 @@ namespace DtlsUdpLibrary
         /// </summary>
         /// <param name="certificate">证书</param>
         /// <param name="isServer">是否为服务器模式</param>
-        public DtlsHandler(X509Certificate2 certificate, bool isServer)
+        /// <param name="handshakeOptions">握手配置选项</param>
+        /// <param name="encryptionOptions">加密配置选项</param>
+        public DtlsHandler(X509Certificate2 certificate, bool isServer, 
+                          DtlsHandshakeOptions handshakeOptions = null, 
+                          DtlsEncryptionOptions encryptionOptions = null)
         {
             _certificate = certificate;
             _isServer = isServer;
             _isHandshakeComplete = false;
             _sharedKey = null;
+            _iv = null;
+            _handshakeOptions = handshakeOptions ?? new DtlsHandshakeOptions();
+            _encryptionOptions = encryptionOptions ?? new DtlsEncryptionOptions();
+            _retryCount = 0;
+        }
+        
+        /// <summary>
+        /// 构造函数（默认选项）
+        /// </summary>
+        /// <param name="certificate">证书</param>
+        /// <param name="isServer">是否为服务器模式</param>
+        public DtlsHandler(X509Certificate2 certificate, bool isServer)
+            : this(certificate, isServer, new DtlsHandshakeOptions(), new DtlsEncryptionOptions())
+        {
         }
 
         /// <summary>
@@ -55,18 +120,18 @@ namespace DtlsUdpLibrary
                     if (_isServer)
                     {
                         // 服务器端处理握手
-                        if (message == "HELLO_DTLS")
-                        {
-                            // 生成安全的会话密钥和IV
-                            _sharedKey = DtlsCryptoHelper.GenerateRandomKey(32); // 256位AES密钥
-                            _iv = DtlsCryptoHelper.GenerateRandomIV(16); // 128位IV
-                            
-                            _isHandshakeComplete = true;
-                            Console.WriteLine("DTLS握手完成");
-                            // 发送密钥和IV（在实际应用中，这里应该使用非对称加密传输密钥）
-                            string response = $"DTLS_ESTABLISHED:{Convert.ToBase64String(_sharedKey)}:{Convert.ToBase64String(_iv)}";
-                            return Encoding.UTF8.GetBytes(response);
-                        }
+                    if (message == "HELLO_DTLS")
+                    {
+                        // 生成安全的会话密钥和IV
+                        _sharedKey = DtlsCryptoHelper.GenerateRandomKey(_encryptionOptions);
+                        _iv = DtlsCryptoHelper.GenerateRandomIV(_encryptionOptions);
+                        
+                        _isHandshakeComplete = true;
+                        Console.WriteLine($"DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
+                        // 发送密钥和IV（在实际应用中，这里应该使用非对称加密传输密钥）
+                        string response = $"DTLS_ESTABLISHED:{Convert.ToBase64String(_sharedKey)}:{Convert.ToBase64String(_iv)}";
+                        return Encoding.UTF8.GetBytes(response);
+                    }
                     }
                     else
                     {
@@ -79,10 +144,10 @@ namespace DtlsUdpLibrary
                                 if (parts.Length == 2)
                                 {
                                     _sharedKey = Convert.FromBase64String(parts[0]);
-                                    _iv = Convert.FromBase64String(parts[1]);
-                                    _isHandshakeComplete = true;
-                                    Console.WriteLine("DTLS握手完成");
-                                    return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED");
+                            _iv = Convert.FromBase64String(parts[1]);
+                            _isHandshakeComplete = true;
+                            Console.WriteLine($"DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
+                            return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED");
                                 }
                             }
                             catch (Exception ex)
@@ -134,7 +199,7 @@ namespace DtlsUdpLibrary
             try
             {
                 // 使用AES加密数据
-                return DtlsCryptoHelper.EncryptAes(data, _sharedKey, _iv);
+                return DtlsCryptoHelper.EncryptAes(data, _sharedKey, _iv, _encryptionOptions);
             }
             catch (Exception ex)
             {
@@ -158,7 +223,7 @@ namespace DtlsUdpLibrary
             try
             {
                 // 使用AES解密数据
-                return DtlsCryptoHelper.DecryptAes(data, _sharedKey, _iv);
+                return DtlsCryptoHelper.DecryptAes(data, _sharedKey, _iv, _encryptionOptions);
             }
             catch (Exception ex)
             {
@@ -175,6 +240,23 @@ namespace DtlsUdpLibrary
             _isHandshakeComplete = false;
             _sharedKey = null;
             _iv = null;
+            _retryCount = 0;
+        }
+        
+        /// <summary>
+        /// 获取当前使用的协议版本
+        /// </summary>
+        public DtlsProtocolVersion ProtocolVersion
+        {
+            get { return _handshakeOptions.ProtocolVersion; }
+        }
+        
+        /// <summary>
+        /// 获取当前使用的加密选项
+        /// </summary>
+        public DtlsEncryptionOptions EncryptionOptions
+        {
+            get { return _encryptionOptions; }
         }
     }
 }
