@@ -143,8 +143,13 @@ namespace DtlsUdpLibrary
                     // 处理数据
                     if (_enableDtls && _dtlsHandlers.TryGetValue(clientId, out DtlsHandler? handler))
                     {
-                        // 暂时直接使用原始数据，后续可以根据DtlsHandler的实际方法进行调整
-                        OnMessageReceived(existingSession, data);
+                        // 使用DtlsHandler的ProcessData方法处理数据
+                        byte[]? processedData = handler.ProcessData(data);
+                        if (processedData != null && processedData.Length > 0)
+                        {
+                            // 触发消息接收事件
+                            OnMessageReceived(existingSession, processedData);
+                        }
                     }
                     else
                     {
@@ -197,6 +202,20 @@ namespace DtlsUdpLibrary
             try
             {
                 byte[] sendData = data;
+                
+                // 如果启用了DTLS，使用正确的Encrypt方法加密数据
+                if (_enableDtls && _dtlsHandlers.TryGetValue(session.RemoteEndPoint.ToString(), out DtlsHandler? handler))
+                {
+                    try
+                    {
+                        sendData = handler.Encrypt(data);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // 如果握手未完成，先发送握手请求
+                        sendData = Encoding.UTF8.GetBytes("HELLO_DTLS");
+                    }
+                }
                 
                 // 使用DotNettyUdpTransport发送数据
                 await _udpTransport.SendAsync(session.RemoteEndPoint, sendData);
