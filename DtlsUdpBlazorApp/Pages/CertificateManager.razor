@@ -192,14 +192,14 @@
 </div>
 
 @code {
-    private CertificateInfo CurrentCertificateInfo { get; set; } = null;
+    private CertificateInfo? CurrentCertificateInfo { get; set; } = null;
     private X509Certificate2? CurrentCertificate => CertificateService.CurrentCertificate;
     private string CertificateSubject { get; set; } = "localhost";
     private string CertificateOrganization { get; set; } = "DTLS UDP Application";
     private string CertificateOrganizationalUnit { get; set; } = "Development";
     private int CertificateKeySize { get; set; } = 2048;
     private int CertificateValidityDays { get; set; } = 365;
-    private string CertificatePassword { get; set; } = string.Empty;
+    private string CertificatePassword { get; set; } = "";
     private IBrowserFile SelectedCertificateFile { get; set; } = null;
     private bool HasSelectedFile => SelectedCertificateFile != null;
     private string StatusMessage { get; set; } = string.Empty;

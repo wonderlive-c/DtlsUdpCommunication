@@ -24,6 +24,7 @@ namespace DtlsUdpBlazorApp.Services
         private bool _isServerRunning = false;
         private bool _isClientConnected = false;
         private readonly object _lock = new object();
+        private bool _needsRestart = false;
 
         // 配置信息
         public int ServerPort { get; set; } = 42000;
@@ -36,6 +37,34 @@ namespace DtlsUdpBlazorApp.Services
         public DtlsHandshakeOptions? HandshakeOptions { get; set; } = new DtlsHandshakeOptions();
         
         /// <summary>
+        /// 重启服务器以应用新证书
+        /// </summary>
+        /// <returns>重启任务</returns>
+        private async Task RestartServerAsync()
+        {
+            try
+            {
+                _logger.LogInformation("开始重启服务器以应用新证书");
+                
+                // 停止当前服务器
+                await StopServerAsync();
+                
+                // 重置重启标志
+                _needsRestart = false;
+                
+                // 重新启动服务器
+                await StartServerAsync();
+                
+                _logger.LogInformation("服务器重启成功，新证书已应用");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "重启服务器失败");
+                throw;
+            }
+        }
+        
+        /// <summary>
         /// 当前使用的证书
         /// </summary>
         private X509Certificate2? _certificate { get; set; }
@@ -44,7 +73,7 @@ namespace DtlsUdpBlazorApp.Services
         /// 设置证书
         /// </summary>
         /// <param name="certificate">要使用的X509证书</param>
-        public Task SetCertificateAsync(X509Certificate2 certificate)
+        public async Task SetCertificateAsync(X509Certificate2 certificate)
         {
             lock (_lock)
             {
@@ -52,12 +81,18 @@ namespace DtlsUdpBlazorApp.Services
                 // 如果服务器正在运行，需要更新服务器的证书
                 if (_isServerRunning && _udpServer != null)
                 {
-                    // 这里可以添加更新运行中服务器证书的逻辑
-                    // 注意：在实际应用中，可能需要重启服务器来应用新证书
+                    _logger.LogInformation("检测到服务器正在运行，需要重启服务器以应用新证书");
+                    // 标记需要重启服务器
+                    _needsRestart = true;
                 }
             }
             _logger.LogInformation("证书已设置");
-            return Task.CompletedTask;
+            
+            // 如果需要重启，异步执行重启操作
+            if (_needsRestart)
+            {
+                await RestartServerAsync();
+            }
         }
         
         /// <summary>
@@ -182,34 +217,34 @@ namespace DtlsUdpBlazorApp.Services
         }
 
         /// <summary>
-    /// 停止UDP服务器
-    /// </summary>
-    public async Task StopServerAsync()
-    {    
-        lock (_lock)
+        /// 停止UDP服务器
+        /// </summary>
+        public async Task StopServerAsync()
         {    
-            if (_udpServer == null || !_isServerRunning)
+            lock (_lock)
             {    
-                _logger.LogWarning("服务器未运行");
-                return;    
-            }    
-        }    
-
-        try
-        {    
-            _udpServer.Stop();
-            _isServerRunning = false;
+                if (_udpServer == null || !_isServerRunning)
+                {    
+                    _logger.LogWarning("服务器未运行");
+                    return;    
+                }    
+                
+                _udpServer.Stop();
+                _isServerRunning = false;
                 _logger.LogInformation("UDP服务器已停止");
                 
-                lock (_lock)
-                {
-                    ActiveSessions.Clear();
-                }
-                ServerStatusChanged?.Invoke(false);
+                ActiveSessions.Clear();
+            }
+            
+            ServerStatusChanged?.Invoke(false);
+            
+            try
+            {    
+                // 释放资源等其他操作可以在这里进行
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "停止UDP服务器失败");
+                _logger.LogError(ex, "停止UDP服务器后的清理操作失败");
                 throw;
             }
             finally

@@ -198,7 +198,7 @@ namespace DtlsUdpBlazorApp.Services
         /// 获取证书信息
         /// </summary>
         /// <returns>证书信息对象</returns>
-        public CertificateInfo GetCertificateInfo()
+        public CertificateInfo? GetCertificateInfo()
         {
             if (_currentCertificate == null)
             {
@@ -207,17 +207,46 @@ namespace DtlsUdpBlazorApp.Services
 
             try
             {
+                // 使用现代API获取公钥信息，避免使用过时的PublicKey.Key
+                int keySize = 0;
+                try
+                {
+                    using (var rsa = _currentCertificate.GetRSAPublicKey())
+                    {
+                        if (rsa != null)
+                        {
+                            keySize = rsa.KeySize;
+                        }
+                        else
+                        {
+                            // 如果不是RSA密钥，尝试其他算法
+                            using (var ecdsa = _currentCertificate.GetECDsaPublicKey())
+                            {
+                                if (ecdsa != null)
+                                {
+                                    keySize = ecdsa.KeySize;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "无法获取证书密钥大小");
+                    keySize = 0;
+                }
+
                 return new CertificateInfo
                 {
                     Subject = _currentCertificate.Subject,
                     Issuer = _currentCertificate.Issuer,
-                    SerialNumber = _currentCertificate.SerialNumber,
+                    SerialNumber = _currentCertificate.SerialNumber ?? string.Empty,
                     NotBefore = _currentCertificate.NotBefore,
                     NotAfter = _currentCertificate.NotAfter,
                     HasPrivateKey = _currentCertificate.HasPrivateKey,
                     KeyAlgorithm = _currentCertificate.GetKeyAlgorithm(),
-                    KeySize = _currentCertificate.PublicKey.Key.KeySize,
-                    SignatureAlgorithm = _currentCertificate.SignatureAlgorithm.FriendlyName,
+                    KeySize = keySize,
+                    SignatureAlgorithm = _currentCertificate.SignatureAlgorithm?.FriendlyName ?? string.Empty,
                     IsValid = IsCertificateValid
                 };
             }
@@ -272,15 +301,15 @@ namespace DtlsUdpBlazorApp.Services
     /// </summary>
     public class CertificateInfo
     {
-        public string Subject { get; set; }
-        public string Issuer { get; set; }
-        public string SerialNumber { get; set; }
-        public DateTime NotBefore { get; set; }
-        public DateTime NotAfter { get; set; }
-        public bool HasPrivateKey { get; set; }
-        public string KeyAlgorithm { get; set; }
-        public int KeySize { get; set; }
-        public string SignatureAlgorithm { get; set; }
-        public bool IsValid { get; set; }
+        public string? Subject { get; set; } = string.Empty;
+        public string? Issuer { get; set; } = string.Empty;
+        public string? SerialNumber { get; set; } = string.Empty;
+        public DateTime NotBefore { get; set; } = DateTime.MinValue;
+        public DateTime NotAfter { get; set; } = DateTime.MinValue;
+        public bool HasPrivateKey { get; set; } = false;
+        public string? KeyAlgorithm { get; set; } = string.Empty;
+        public int KeySize { get; set; } = 0;
+        public string? SignatureAlgorithm { get; set; } = string.Empty;
+        public bool IsValid { get; set; } = false;
     }
 }
