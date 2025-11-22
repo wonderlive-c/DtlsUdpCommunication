@@ -26,6 +26,33 @@ namespace DtlsUdpLibrary
         public event EventHandler<ClientDisconnectedEventArgs>? ClientDisconnected;
         public event EventHandler<MessageReceivedEventArgs>? MessageReceived;
 
+        public bool ValidateDtlsEncryption()
+        {
+            // 生成测试密钥和IV
+            byte[] testKey = DtlsCryptoHelper.GenerateRandomKey(32);
+            byte[] testIv = DtlsCryptoHelper.GenerateRandomIV(16);
+            string originalMessage = "This is a test message for DTLS encryption"; 
+            byte[] messageBytes = Encoding.UTF8.GetBytes(originalMessage);
+            
+            try
+            {   
+                // 测试加密
+                byte[] encryptedData = DtlsCryptoHelper.EncryptAes(messageBytes, testKey, testIv);
+                
+                // 测试解密
+                byte[] decryptedData = DtlsCryptoHelper.DecryptAes(encryptedData, testKey, testIv);
+                string decryptedMessage = Encoding.UTF8.GetString(decryptedData);
+                
+                // 验证解密后的消息与原始消息是否一致
+                return originalMessage == decryptedMessage;
+            }
+            catch (Exception ex)
+            {   
+                Console.WriteLine($"DTLS加密验证失败: {ex.Message}");
+                return false;
+            }
+        }
+        
         /// <summary>
         /// 构造函数
         /// </summary>

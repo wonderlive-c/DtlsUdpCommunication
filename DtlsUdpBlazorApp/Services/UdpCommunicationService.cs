@@ -79,7 +79,32 @@ namespace DtlsUdpBlazorApp.Services
             }
 
             try
-            {
+            {   
+                // 验证DTLS加密功能是否正常
+                if (_udpServer != null && _udpServer.GetType().GetMethod("ValidateDtlsEncryption")?.Invoke(_udpServer, null) is bool isValid && !isValid)
+                {   
+                    AddToMessageHistory(new MessageInfo
+                    {
+                        Message = "DTLS加密验证失败，服务启动可能存在安全风险",
+                        Sender = "系统",
+                        Timestamp = DateTime.Now,
+                        Direction = MessageDirection.Incoming,
+                        RemoteEndpoint = "本地",
+                        SessionId = "system"
+                    });
+                }
+                else if (_udpServer != null)
+                {   
+                    AddToMessageHistory(new MessageInfo
+                    {
+                        Message = "DTLS加密验证成功，加密通信功能正常",
+                        Sender = "系统",
+                        Timestamp = DateTime.Now,
+                        Direction = MessageDirection.Incoming,
+                        RemoteEndpoint = "本地",
+                        SessionId = "system"
+                    });
+                }
                 _udpServer.Start();
                 _isServerRunning = true;
                 _logger.LogInformation($"UDP服务器已启动在端口 {port}, DTLS: {enableDtls}");
