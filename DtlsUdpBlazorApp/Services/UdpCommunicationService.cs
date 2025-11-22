@@ -13,6 +13,84 @@ using Microsoft.Extensions.Logging;
 namespace DtlsUdpBlazorApp.Services
 {
     /// <summary>
+    /// 应用配置模型
+    /// </summary>
+    public class ApplicationConfig
+    {
+        /// <summary>
+        /// 服务器端口
+        /// </summary>
+        public int ServerPort { get; set; } = 8080;
+        
+        /// <summary>
+        /// 是否启用DTLS加密
+        /// </summary>
+        public bool EnableDtls { get; set; } = true;
+        
+        /// <summary>
+        /// 服务器名称
+        /// </summary>
+        public string? ServerName { get; set; } = "DTLS-UDP-Server";
+        
+        /// <summary>
+        /// 客户端名称
+        /// </summary>
+        public string? ClientName { get; set; } = "DTLS-UDP-Client";
+        
+        /// <summary>
+        /// DTLS加密配置
+        /// </summary>
+        public DtlsEncryptionOptions? EncryptionOptions { get; set; } = new DtlsEncryptionOptions();
+        
+        /// <summary>
+        /// DTLS握手配置
+        /// </summary>
+        public DtlsHandshakeOptions? HandshakeOptions { get; set; } = new DtlsHandshakeOptions();
+    }
+    
+    /// <summary>
+    /// UDP会话信息
+    /// </summary>
+    public class UdpSessionInfo
+    {
+        public required string SessionId { get; set; }
+        public required string RemoteEndPoint { get; set; }
+        public bool IsEncrypted { get; set; }
+        public DateTime ConnectedTime { get; set; }
+        public DateTime LastActivityTime { get; set; }
+
+        public string Status => IsEncrypted ? "加密连接" : "未加密连接";
+        public string ConnectionDuration => (DateTime.Now - ConnectedTime).ToString(@"hh\:mm\:ss");
+    }
+    
+    /// <summary>
+    /// 消息信息类
+    /// </summary>
+    public class MessageInfo
+    {
+        public required string Message { get; set; }
+        public required string Sender { get; set; }
+        public DateTime Timestamp { get; set; }
+        public MessageDirection Direction { get; set; }
+        public required string RemoteEndpoint { get; set; }
+        public required string SessionId { get; set; }
+        public bool IsBroadcast { get; set; } = false;
+
+        public string TimeDisplay => Timestamp.ToString("HH:mm:ss.fff");
+        public string DisplayDirection => Direction == MessageDirection.Incoming ? "接收" : "发送";
+        public string DisplayClass => Direction == MessageDirection.Incoming ? "message-incoming" : "message-outgoing";
+    }
+    
+    /// <summary>
+    /// 消息方向枚举
+    /// </summary>
+    public enum MessageDirection
+    {
+        Incoming,
+        Outgoing
+    }
+    
+    /// <summary>
     /// UDP通信服务，提供服务器管理、会话处理和消息收发功能
     /// </summary>
     public class UdpCommunicationService : IHostedService, IDisposable
@@ -25,6 +103,18 @@ namespace DtlsUdpBlazorApp.Services
         private bool _isClientConnected = false;
         private readonly object _lock = new object();
         private bool _needsRestart = false;
+
+        // 通信统计数据
+        private long _totalBytesSent = 0;
+        private long _totalBytesReceived = 0;
+        private int _totalMessagesSent = 0;
+        private int _totalMessagesReceived = 0;
+        private int _peakConcurrentConnections = 0;
+        private DateTime _lastResetTime = DateTime.Now;
+
+        // 性能监控
+        private long _serverProcessingTime = 0; // 毫秒
+        private int _processingTimeCounter = 0;
 
         // 配置信息
         public int ServerPort { get; set; } = 42000;
@@ -121,6 +211,31 @@ namespace DtlsUdpBlazorApp.Services
         public event Action<MessageInfo>? MessageReceived;
         public event Action<bool>? ServerStatusChanged;
         public event Action<bool>? ClientStatusChanged;
+        public event Action<CommunicationStats>? StatisticsUpdated;
+
+        // 统计相关方法和属性
+        public CommunicationStats CurrentStatistics
+        {
+            get
+            {   
+                lock (_lock)
+                {    
+                    return new CommunicationStats
+                    {
+                        TotalBytesSent = _totalBytesSent,
+                        TotalBytesReceived = _totalBytesReceived,
+                        TotalMessagesSent = _totalMessagesSent,
+                        TotalMessagesReceived = _totalMessagesReceived,
+                        ActiveConnections = ActiveSessions.Count,
+                        PeakConcurrentConnections = _peakConcurrentConnections,
+                        Uptime = DateTime.Now - _lastResetTime,
+                        AverageProcessingTime = _processingTimeCounter > 0 ? _serverProcessingTime / _processingTimeCounter : 0,
+                        IsServerRunning = _isServerRunning,
+                        IsClientConnected = _isClientConnected
+                    };
+                }
+            }
+        }
 
         public UdpCommunicationService(ILogger<UdpCommunicationService> logger, IServiceProvider serviceProvider)
         {
@@ -558,9 +673,9 @@ namespace DtlsUdpBlazorApp.Services
         #region 事件处理程序
 
         private void OnClientConnected(object? sender, ClientConnectedEventArgs e)
-        {
+        {   
             var sessionInfo = new UdpSessionInfo
-            {
+            {   
                 SessionId = e.Session.Id,
                 RemoteEndPoint = e.Session.RemoteEndPoint?.ToString() ?? "未知地址",
                 IsEncrypted = e.Session.IsEncrypted,
@@ -569,39 +684,54 @@ namespace DtlsUdpBlazorApp.Services
             };
 
             lock (_lock)
-            {
+            {   
                 ActiveSessions.Add(sessionInfo);
+                
+                // 更新峰值连接数
+                if (ActiveSessions.Count > _peakConcurrentConnections)
+                {   
+                    _peakConcurrentConnections = ActiveSessions.Count;
+                }
             }
 
             _logger.LogInformation($"会话已连接: {sessionInfo.RemoteEndPoint}");
             SessionConnected?.Invoke(sessionInfo);
+            
+            // 通知统计更新
+            StatisticsUpdated?.Invoke(CurrentStatistics);
         }
 
         private void OnClientDisconnected(object? sender, ClientDisconnectedEventArgs e)
-        {
+        {   
             var sessionId = e.Session.Id;
             UdpSessionInfo removedSession = null;
 
             lock (_lock)
-            {
+            {   
                 removedSession = ActiveSessions.FirstOrDefault(s => s.SessionId == sessionId);
                 if (removedSession != null)
-                {
+                {   
                     ActiveSessions.Remove(removedSession);
                 }
             }
 
             _logger.LogInformation($"会话已断开: {e.Session.RemoteEndPoint?.ToString() ?? "未知地址"}");
             if (removedSession != null)
-            {
+            {   
                 SessionDisconnected?.Invoke(removedSession);
             }
+            
+            // 通知统计更新
+            StatisticsUpdated?.Invoke(CurrentStatistics);
         }
 
         private void OnServerMessageReceived(object? sender, MessageReceivedEventArgs e)
-        {
+        {   
+            // 开始计时
+            var startTime = DateTime.Now;
+            
             var messageInfo = new MessageInfo
-            {
+            {   
                 Message = e.Message ?? string.Empty, // 添加null检查
                 Sender = e.Session?.RemoteEndPoint?.ToString() ?? "未知地址", // 添加Session的null检查
                 Timestamp = e.ReceivedTime,
@@ -612,6 +742,14 @@ namespace DtlsUdpBlazorApp.Services
 
             AddToMessageHistory(messageInfo);
             MessageReceived?.Invoke(messageInfo);
+            
+            // 结束计时，更新处理时间统计
+            var processingTime = (DateTime.Now - startTime).Milliseconds;
+            lock (_lock)
+            {   
+                _serverProcessingTime += processingTime;
+                _processingTimeCounter++;
+            }
         }
 
         private void OnClientMessageReceived(object? sender, MessageReceivedEventArgs e)
@@ -635,17 +773,32 @@ namespace DtlsUdpBlazorApp.Services
         #region 辅助方法
 
         private void AddToMessageHistory(MessageInfo messageInfo)
-        {
+        {   
             lock (_lock)
-            {
+            {   
                 MessageHistory.Add(messageInfo);
+                
+                // 更新统计信息
+                if (messageInfo.Direction == MessageDirection.Incoming)
+                {   
+                    _totalBytesReceived += messageInfo.Message.Length;
+                    _totalMessagesReceived++;
+                }
+                else
+                {   
+                    _totalBytesSent += messageInfo.Message.Length;
+                    _totalMessagesSent++;
+                }
                 
                 // 限制历史记录数量
                 if (MessageHistory.Count > MaxMessageHistory)
-                {
+                {   
                     MessageHistory.RemoveAt(0);
                 }
             }
+            
+            // 通知统计更新
+            StatisticsUpdated?.Invoke(CurrentStatistics);
         }
 
         /// <summary>
@@ -673,11 +826,33 @@ namespace DtlsUdpBlazorApp.Services
         /// 获取消息历史
         /// </summary>
         public List<MessageInfo> GetMessageHistory()
-        {
+        {   
             lock (_lock)
-            {
+            {   
                 return MessageHistory.ToList();
             }
+        }
+        
+        /// <summary>
+        /// 重置统计数据
+        /// </summary>
+        public void ResetStatistics()
+        {   
+            lock (_lock)
+            {   
+                _totalBytesSent = 0;
+                _totalBytesReceived = 0;
+                _totalMessagesSent = 0;
+                _totalMessagesReceived = 0;
+                _peakConcurrentConnections = ActiveSessions.Count;
+                _serverProcessingTime = 0;
+                _processingTimeCounter = 0;
+                _lastResetTime = DateTime.Now;
+            }
+            
+            // 通知统计更新
+            StatisticsUpdated?.Invoke(CurrentStatistics);
+            _logger.LogInformation("通信统计数据已重置");
         }
 
         #endregion
@@ -732,51 +907,111 @@ namespace DtlsUdpBlazorApp.Services
         }
 
         #endregion
+
+    #region 配置管理
+    
+    /// <summary>
+    /// 导出当前配置
+    /// </summary>
+    /// <returns>应用配置对象</returns>
+    public ApplicationConfig ExportConfig()
+    {
+        lock (_lock)
+        {
+            return new ApplicationConfig
+            {
+                ServerPort = this.ServerPort,
+                EnableDtls = this.EnableDtls,
+                ServerName = this.ServerName,
+                ClientName = this.ClientName,
+                EncryptionOptions = this.EncryptionOptions,
+                HandshakeOptions = this.HandshakeOptions
+            };
+        }
     }
+    
+    /// <summary>
+    /// 导入配置
+    /// </summary>
+    /// <param name="config">要导入的配置对象</param>
+    /// <returns>是否需要重启服务以应用配置</returns>
+    public async Task<bool> ImportConfigAsync(ApplicationConfig config)
+    {
+        if (config == null)
+        {
+            throw new ArgumentNullException(nameof(config));
+        }
+        
+        bool needsRestart = false;
+        
+        lock (_lock)
+        {
+            // 检查是否需要重启服务
+            if (_isServerRunning && 
+                (this.ServerPort != config.ServerPort || 
+                 this.EnableDtls != config.EnableDtls))
+            {
+                needsRestart = true;
+            }
+            
+            // 更新配置
+            this.ServerPort = config.ServerPort;
+            this.EnableDtls = config.EnableDtls;
+            this.ServerName = config.ServerName;
+            this.ClientName = config.ClientName;
+            this.EncryptionOptions = config.EncryptionOptions ?? new DtlsEncryptionOptions();
+            this.HandshakeOptions = config.HandshakeOptions ?? new DtlsHandshakeOptions();
+            
+            _logger.LogInformation("配置已导入");
+        }
+        
+        // 如果需要，重启服务
+        if (needsRestart && _isServerRunning)
+        {
+            await RestartServerAsync();
+        }
+        
+        return needsRestart;
+    }
+    
+    #endregion
 
     #region 数据模型
 
     /// <summary>
-    /// UDP会话信息
+    /// 通信统计信息
     /// </summary>
-    public class UdpSessionInfo
-    {
-        public required string SessionId { get; set; }
-        public required string RemoteEndPoint { get; set; }
-        public bool IsEncrypted { get; set; }
-        public DateTime ConnectedTime { get; set; }
-        public DateTime LastActivityTime { get; set; }
-
-        public string Status => IsEncrypted ? "加密连接" : "未加密连接";
-        public string ConnectionDuration => (DateTime.Now - ConnectedTime).ToString(@"hh\:mm\:ss");
-    }
-
-    /// <summary>
-    /// 消息信息类
-    /// </summary>
-    public class MessageInfo
-    {
-        public required string Message { get; set; }
-        public required string Sender { get; set; }
-        public DateTime Timestamp { get; set; }
-        public MessageDirection Direction { get; set; }
-        public required string RemoteEndpoint { get; set; }
-        public required string SessionId { get; set; }
-        public bool IsBroadcast { get; set; } = false;
-
-        public string TimeDisplay => Timestamp.ToString("HH:mm:ss.fff");
-        public string DisplayDirection => Direction == MessageDirection.Incoming ? "接收" : "发送";
-        public string DisplayClass => Direction == MessageDirection.Incoming ? "message-incoming" : "message-outgoing";
-    }
-
-    /// <summary>
-    /// 消息方向枚举
-    /// </summary>
-    public enum MessageDirection
-    {
-        Incoming,
-        Outgoing
+    public class CommunicationStats
+    {   
+        public long TotalBytesSent { get; set; }
+        public long TotalBytesReceived { get; set; }
+        public long TotalBytesTransferred => TotalBytesSent + TotalBytesReceived;
+        public int TotalMessagesSent { get; set; }
+        public int TotalMessagesReceived { get; set; }
+        public int TotalMessages => TotalMessagesSent + TotalMessagesReceived;
+        public int ActiveConnections { get; set; }
+        public int PeakConcurrentConnections { get; set; }
+        public TimeSpan Uptime { get; set; }
+        public double AverageProcessingTime { get; set; }
+        public bool IsServerRunning { get; set; }
+        public bool IsClientConnected { get; set; }
+        
+        // 格式化显示属性
+        public string FormattedTotalBytesTransferred => FormatBytes(TotalBytesTransferred);
+        public string FormattedUptime => Uptime.ToString(@"dd\:hh\:mm\:ss");
+        public string FormattedAverageProcessingTime => $"{AverageProcessingTime:F2} ms";
+        
+        private string FormatBytes(long bytes)
+        {   
+            if (bytes < 1024)
+                return $"{bytes} B";
+            else if (bytes < 1024 * 1024)
+                return $"{(bytes / 1024.0):F2} KB";
+            else
+                return $"{(bytes / (1024.0 * 1024.0)):F2} MB";
+        }
     }
 
     #endregion
+}
 }

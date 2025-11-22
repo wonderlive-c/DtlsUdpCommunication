@@ -24,6 +24,125 @@ namespace DtlsUdpBlazorApp.Services
         public bool IsCertificateValid => _currentCertificate != null && 
             _currentCertificate.NotBefore <= DateTime.Now && 
             _currentCertificate.NotAfter >= DateTime.Now;
+            
+        /// <summary>
+        /// 证书剩余有效期天数
+        /// </summary>
+        public int CertificateRemainingDays => _currentCertificate != null ? 
+            (int)(_currentCertificate.NotAfter - DateTime.Now).TotalDays : -1;
+            
+        /// <summary>
+        /// 证书过期预警阈值（天）
+        /// </summary>
+        public int CertificateWarningThreshold { get; set; } = 30;
+        
+        /// <summary>
+        /// 证书过期紧急阈值（天）
+        /// </summary>
+        public int CertificateCriticalThreshold { get; set; } = 7;
+        
+        /// <summary>
+        /// 证书是否需要过期预警
+        /// </summary>
+        public bool NeedsCertificateWarning => IsCertificateValid && CertificateRemainingDays <= CertificateWarningThreshold;
+        
+        /// <summary>
+        /// 证书是否需要紧急预警
+        /// </summary>
+        public bool IsCertificateCritical => IsCertificateValid && CertificateRemainingDays <= CertificateCriticalThreshold;
+        
+        /// <summary>
+        /// 获取证书状态描述
+        /// </summary>
+        /// <returns>证书状态描述文本</returns>
+        public string GetCertificateStatusDescription()
+        {
+            if (_currentCertificate == null)
+            {
+                return "未设置证书";
+            }
+            
+            if (!IsCertificateValid)
+            {
+                if (_currentCertificate.NotBefore > DateTime.Now)
+                {
+                    return "证书尚未生效";
+                }
+                return "证书已过期";
+            }
+            
+            if (IsCertificateCritical)
+            {
+                return $"证书将在{CertificateRemainingDays}天内过期，需要立即续期！";
+            }
+            
+            if (NeedsCertificateWarning)
+            {
+                return $"证书将在{CertificateRemainingDays}天内过期，建议续期";
+            }
+            
+            return $"证书有效期剩余{CertificateRemainingDays}天";
+        }
+        
+        /// <summary>
+        /// 一键续期证书
+        /// </summary>
+        /// <param name="newValidityDays">新证书有效期天数</param>
+        /// <returns>是否续期成功</returns>
+        /// <summary>
+        /// 证书变更事件
+        /// </summary>
+        public event EventHandler? OnCertificateChanged;
+        
+        private string? _certificateFilePath;
+        private string? _certificatePassword;
+        
+        /// <summary>
+        /// 一键续期证书
+        /// </summary>
+        /// <param name="newValidityDays">新证书有效期天数</param>
+        /// <returns>是否续期成功</returns>
+        public async Task<bool> RenewCertificateAsync(int newValidityDays = 365)
+        {
+            try
+            {
+                if (_currentCertificate == null)
+                {
+                    return false;
+                }
+                
+                // 保留原证书的主题信息
+                string commonName = _currentCertificate.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName, false);
+                
+                // 创建新的证书（使用默认值填充缺失的参数）
+                X509Certificate2 newCertificate = GenerateSelfSignedCertificate(
+                    subject: commonName,
+                    organization: "Renewed Organization",
+                    organizationalUnit: "Renewed Unit",
+                    keySize: 2048,
+                    validityDays: newValidityDays);
+                
+                // 更新当前证书
+                _currentCertificate = newCertificate;
+                
+                // 通知证书变更事件
+                OnCertificateChanged?.Invoke(this, EventArgs.Empty);
+                
+                // 更新证书文件（如果之前有保存过）
+                if (!string.IsNullOrEmpty(_certificateFilePath))
+                {
+                    byte[] pfxData = newCertificate.Export(X509ContentType.Pfx, _certificatePassword);
+                    await File.WriteAllBytesAsync(_certificateFilePath, pfxData);
+                }
+                
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "续期证书失败");
+                return false;
+            }
+        }
 
         /// <summary>
         /// 构造函数
@@ -236,7 +355,7 @@ namespace DtlsUdpBlazorApp.Services
                     keySize = 0;
                 }
 
-                return new CertificateInfo
+                var certificateInfo = new CertificateInfo
                 {
                     Subject = _currentCertificate.Subject,
                     Issuer = _currentCertificate.Issuer,
@@ -249,6 +368,54 @@ namespace DtlsUdpBlazorApp.Services
                     SignatureAlgorithm = _currentCertificate.SignatureAlgorithm?.FriendlyName ?? string.Empty,
                     IsValid = IsCertificateValid
                 };
+
+                // 尝试获取证书链信息
+                try
+                {
+                    // 创建一个空的证书存储来构建链
+                    using (var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser))
+                    {
+                        store.Open(OpenFlags.ReadOnly);
+                        
+                        // 构建证书链
+                        var chain = new X509Chain();
+                        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                        chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+                        
+                        // 获取链的状态
+                        bool chainIsValid = chain.Build(_currentCertificate);
+                        certificateInfo.IsChainValid = chainIsValid;
+                        
+                        // 填充证书链信息（跳过第一个，因为它是证书本身）
+                        if (chain.ChainElements.Count > 1)
+                        {
+                            certificateInfo.CertificateChain = new List<CertificateInfo>();
+                            
+                            for (int i = 1; i < chain.ChainElements.Count; i++)
+                            {
+                                var chainCert = chain.ChainElements[i].Certificate;
+                                var chainCertInfo = new CertificateInfo
+                                {
+                                    Subject = chainCert.Subject,
+                                    Issuer = chainCert.Issuer,
+                                    SerialNumber = chainCert.SerialNumber ?? string.Empty,
+                                    NotBefore = chainCert.NotBefore,
+                                    NotAfter = chainCert.NotAfter,
+                                    IsValid = chainCert.NotBefore <= DateTime.Now && chainCert.NotAfter >= DateTime.Now,
+                                    SignatureAlgorithm = chainCert.SignatureAlgorithm?.FriendlyName ?? string.Empty
+                                };
+                                certificateInfo.CertificateChain.Add(chainCertInfo);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "获取证书链信息失败");
+                    // 继续执行，即使无法获取链信息
+                }
+
+                return certificateInfo;
             }
             catch (Exception ex)
             {
@@ -311,5 +478,10 @@ namespace DtlsUdpBlazorApp.Services
         public int KeySize { get; set; } = 0;
         public string? SignatureAlgorithm { get; set; } = string.Empty;
         public bool IsValid { get; set; } = false;
+        // 证书链支持
+        public List<CertificateInfo>? CertificateChain { get; set; } = new List<CertificateInfo>();
+        public int ChainLength => CertificateChain?.Count ?? 0;
+        public bool HasChain => ChainLength > 0;
+        public bool IsChainValid { get; set; } = false;
     }
 }

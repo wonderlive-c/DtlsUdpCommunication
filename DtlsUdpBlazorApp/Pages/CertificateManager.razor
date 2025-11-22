@@ -46,32 +46,101 @@
                                     <strong>公钥大小:</strong> @CurrentCertificateInfo.KeySize 位
                                 </div>
                                 <div class="mb-2">
-                                    <strong>签名算法:</strong> @CurrentCertificateInfo.SignatureAlgorithm
-                                </div>
-                                <div class="mb-2">
-                                    <strong>是否包含私钥:</strong> 
+                                     <strong>签名算法:</strong> @CurrentCertificateInfo.SignatureAlgorithm
+                                 </div>
+                                 
+                                 @if (CurrentCertificateInfo.HasChain)
+                                 {
+                                     <div class="mb-2">
+                                         <strong>证书链长度:</strong> @CurrentCertificateInfo.ChainLength
+                                     </div>
+                                     <div class="mb-2">
+                                         <strong>证书链状态:</strong> 
+                                         <span class="badge @(CurrentCertificateInfo.IsChainValid ? "bg-success" : "bg-warning")">
+                                             @(CurrentCertificateInfo.IsChainValid ? "有效" : "无效")
+                                         </span>
+                                     </div>
+                                     
+                                     <div class="mt-3 mb-2">
+                                         <h5>证书链详情</h5>
+                                     </div>
+                                     
+                                     <div class="card mb-3">
+                                         <div class="card-header">
+                                             <strong>证书链证书</strong>
+                                         </div>
+                                         <div class="card-body">
+                                             @foreach (var chainCert in CurrentCertificateInfo.CertificateChain)
+                                             {
+                                                 <div class="border rounded p-2 mb-2">
+                                                     <div class="row">
+                                                         <div class="col-md-6">
+                                                             <div class="mb-1"><strong>主题:</strong> @chainCert.Subject</div>
+                                                             <div class="mb-1"><strong>颁发者:</strong> @chainCert.Issuer</div>
+                                                             <div class="mb-1"><strong>序列号:</strong> @chainCert.SerialNumber</div>
+                                                         </div>
+                                                         <div class="col-md-6">
+                                                             <div class="mb-1"><strong>有效期开始:</strong> @chainCert.NotBefore.ToString("yyyy-MM-dd")</div>
+                                <div class="mb-1"><strong>有效期结束:</strong> @chainCert.NotAfter.ToString("yyyy-MM-dd")</div>
+                                                             <div class="mb-1"><strong>状态:</strong> 
+                                                                 <span class="badge @(chainCert.IsValid ? "bg-success" : "bg-danger")">
+                                                                     @(chainCert.IsValid ? "有效" : "无效")
+                                                                 </span>
+                                                             </div>
+                                                         </div>
+                                                     </div>
+                                                 </div>
+                                             }
+                                         </div>
+                                     </div>
+                                 }
+                                 
+                                 <div class="mb-2">
+                                     <strong>是否包含私钥:</strong> 
                                     <span class="badge @(CurrentCertificateInfo.HasPrivateKey ? "bg-success" : "bg-warning")">
                                         @(CurrentCertificateInfo.HasPrivateKey ? "是" : "否")
                                     </span>
                                 </div>
                                 <div class="mb-2">
-                                    <strong>证书状态:</strong> 
-                                    <span class="badge @(CurrentCertificateInfo.IsValid ? "bg-success" : "bg-danger")">
-                                        @(CurrentCertificateInfo.IsValid ? "有效" : "无效/已过期")
-                                    </span>
+                                     <strong>证书状态:</strong> 
+                                     @if (CertificateService.IsCertificateCritical)
+                                     {
+                                         <span class="badge bg-danger">
+                                             @CertificateService.GetCertificateStatusDescription()
+                                         </span>
+                                     }
+                                     else if (CertificateService.NeedsCertificateWarning)
+                                     {
+                                         <span class="badge bg-warning">
+                                             @CertificateService.GetCertificateStatusDescription()
+                                         </span>
+                                     }
+                                     else if (CurrentCertificateInfo.IsValid)
+                                     {
+                                         <span class="badge bg-success">
+                                             @CertificateService.GetCertificateStatusDescription()
+                                         </span>
+                                     }
+                                     else
+                                     {
+                                         <span class="badge bg-danger">
+                                             @CertificateService.GetCertificateStatusDescription()
+                                         </span>
+                                     }
                                 </div>
                             </div>
                         </div>
                         <div class="mt-3">
                             <button class="btn btn-outline-primary" @onclick="ExportCertificate">导出证书</button>
                             <button class="btn btn-outline-danger ms-2" @onclick="ClearCertificate">清除证书</button>
+                            <button class="btn btn-success ms-2" @onclick="RenewCertificate">续期证书</button>
                         </div>
                     }
                     else
-                    {
-                        <div class="alert alert-info">
-                            当前没有加载证书，请生成或导入证书
-                        </div>
+                      {
+                         <div class="alert alert-warning">
+                             <p>@CertificateService.GetCertificateStatusDescription()</p>
+                         </div>
                     }
                 </div>
             </div>
@@ -250,6 +319,30 @@
             ShowStatusMessage($"证书生成失败: {ex.Message}", "alert-danger");
         }
     }
+    
+    private async Task RenewCertificate()
+     {
+         try
+         {
+             // 使用CertificateService的续期方法
+             bool success = await CertificateService.RenewCertificateAsync(365);
+              
+             if (success)
+             {
+                 // 更新证书信息
+                 CurrentCertificateInfo = CertificateService.GetCertificateInfo();
+                 ShowStatusMessage("证书续期成功！", "alert-success");
+             }
+             else
+             {
+                 ShowStatusMessage("证书续期失败，请先生成或导入证书", "alert-danger");
+             }
+         }
+         catch (Exception ex)
+         {
+             ShowStatusMessage($"证书续期失败: {ex.Message}", "alert-danger");
+         }
+     }
 
     private async Task ImportCertificate()
     {
