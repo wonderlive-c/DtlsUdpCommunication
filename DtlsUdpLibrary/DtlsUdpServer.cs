@@ -217,19 +217,22 @@ namespace DtlsUdpLibrary
                 string potentialHandshake = Encoding.UTF8.GetString(data);
                 if (potentialHandshake == "HELLO_DTLS")
                 {
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 服务器收到来自客户端 {clientId} 的HELLO_DTLS握手请求");
+                    
                     // 响应握手请求
                     byte[] response = Encoding.UTF8.GetBytes("HELLO_DTLS_ACK");
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 服务器发送HELLO_DTLS_ACK响应给客户端 {clientId}");
                     SendToClient(sender, response);
                     
                     // 标记握手完成
                     dtlsHandler.IsHandshakeComplete = true;
-                    Console.WriteLine($"DTLS握手完成: {clientId}");
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 服务器与客户端 {clientId} 的DTLS握手完成");
                 }
                 else if (potentialHandshake == "HELLO_DTLS_ACK")
                 {
                     // 客户端确认握手完成
                     dtlsHandler.IsHandshakeComplete = true;
-                    Console.WriteLine($"DTLS握手完成: {clientId}");
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 服务器收到客户端 {clientId} 的握手确认，握手完成");
                 }
                 else
                 {

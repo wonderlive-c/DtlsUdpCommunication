@@ -120,68 +120,78 @@ namespace DtlsUdpLibrary
                     if (_isServer)
                     {
                         // 服务器端处理握手
-                    if (message == "HELLO_DTLS")
-                    {
-                        // 生成安全的会话密钥和IV
-                        _sharedKey = DtlsCryptoHelper.GenerateRandomKey(_encryptionOptions);
-                        _iv = DtlsCryptoHelper.GenerateRandomIV(_encryptionOptions);
-                        
-                        _isHandshakeComplete = true;
-                        Console.WriteLine($"DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
-                        // 发送密钥和IV（在实际应用中，这里应该使用非对称加密传输密钥）
-                        string response = $"DTLS_ESTABLISHED:{Convert.ToBase64String(_sharedKey)}:{Convert.ToBase64String(_iv)}";
-                        return Encoding.UTF8.GetBytes(response);
-                    }
+                        if (message == "HELLO_DTLS")
+                        {
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 服务器收到DTLS握手请求");
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 开始DTLS {_handshakeOptions.ProtocolVersion} 握手过程");
+
+                            // 生成安全的会话密钥和IV
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 生成会话密钥和IV");
+                            _sharedKey = DtlsCryptoHelper.GenerateRandomKey(_encryptionOptions);
+                            _iv        = DtlsCryptoHelper.GenerateRandomIV(_encryptionOptions);
+
+                            _isHandshakeComplete = true;
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
+
+                            // 发送密钥和IV（在实际应用中，这里应该使用非对称加密传输密钥）
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 发送握手响应，密钥长度: {_sharedKey.Length} 字节");
+                            string response = $"DTLS_ESTABLISHED:{Convert.ToBase64String(_sharedKey)}:{Convert.ToBase64String(_iv)}";
+                            return Encoding.UTF8.GetBytes(response);
+                        }
                     }
                     else
                     {
                         // 客户端处理握手响应
                         if (message.StartsWith("DTLS_ESTABLISHED:"))
                         {
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 客户端收到DTLS握手响应");
                             try
                             {
                                 string[] parts = message.Substring(16).Split(':');
                                 if (parts.Length == 2)
                                 {
-                                    _sharedKey = Convert.FromBase64String(parts[0]);
-                            _iv = Convert.FromBase64String(parts[1]);
-                            _isHandshakeComplete = true;
-                            Console.WriteLine($"DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
-                            return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED");
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 解析服务器发送的密钥和IV");
+                                    _sharedKey           = Convert.FromBase64String(parts[0]);
+                                    _iv                  = Convert.FromBase64String(parts[1]);
+                                    _isHandshakeComplete = true;
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 收到密钥长度: {_sharedKey.Length} 字节");
+                                    return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED");
                                 }
                             }
                             catch (Exception ex)
                             {
-                                Console.WriteLine($"握手失败: {ex.Message}");
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 握手失败: {ex.Message}");
                                 return null;
                             }
                         }
                     }
-                    return null;
-                }
 
-                // 正常消息处理 - 解密收到的数据
-                if (_sharedKey != null && _iv != null)
-                {
-                    try
+
+                    // 正常消息处理 - 解密收到的数据
+                    if (_sharedKey != null && _iv != null)
                     {
-                        // 解密数据
-                        byte[] decryptedData = Decrypt(data);
-                        return decryptedData;
+                        try
+                        {
+                            // 解密数据
+                            byte[] decryptedData = Decrypt(data);
+                            return decryptedData;
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"处理加密数据失败: {ex.Message}");
+                            return null;
+                        }
                     }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"处理加密数据失败: {ex.Message}");
-                        return null;
-                    }
+
                 }
-                return null;
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"处理数据失败: {ex.Message}");
-                return null;
             }
+
+            return null;
         }
 
         /// <summary>

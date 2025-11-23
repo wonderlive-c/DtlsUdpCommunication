@@ -112,13 +112,21 @@ namespace DtlsUdpLibrary
         {
             try
             {
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 客户端开始DTLS握手过程");
+                if (_dtlsHandler != null)
+                {
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 使用DTLS协议版本: {_dtlsHandler.ProtocolVersion}");
+                }
+                
                 // 发送握手请求
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 准备发送HELLO_DTLS握手请求");
                 byte[] handshakeData = Encoding.UTF8.GetBytes("HELLO_DTLS");
                 await SendDataAsync(handshakeData);
-                Console.WriteLine("DTLS握手请求已发送");
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS握手请求已发送，等待服务器响应");
             }
             catch (Exception ex)
             {
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS握手过程异常: {ex.Message}");
                 throw new Exception($"DTLS握手失败: {ex.Message}", ex);
             }
         }
