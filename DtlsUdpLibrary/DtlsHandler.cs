@@ -91,6 +91,9 @@ namespace DtlsUdpLibrary
             _handshakeOptions = handshakeOptions ?? new DtlsHandshakeOptions();
             _encryptionOptions = encryptionOptions ?? new DtlsEncryptionOptions();
             _retryCount = 0;
+            
+            // 在P2P场景中，双方都需要能够处理握手请求和响应
+            // 服务器模式处理HELLO_DTLS请求，客户端模式处理DTLS_ESTABLISHED响应
         }
         
         /// <summary>
@@ -138,6 +141,30 @@ namespace DtlsUdpLibrary
                             string response = $"DTLS_ESTABLISHED:{Convert.ToBase64String(_sharedKey)}:{Convert.ToBase64String(_iv)}";
                             return Encoding.UTF8.GetBytes(response);
                         }
+                        // 在P2P场景中，服务器模式也需要能够处理握手响应
+                        else if (message.StartsWith("DTLS_ESTABLISHED:"))
+                        {
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 服务器收到DTLS握手响应");
+                            try
+                            {
+                                string[] parts = message.Substring(16).Split(':');
+                                if (parts.Length == 2)
+                                {
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 解析对方发送的密钥和IV");
+                                    _sharedKey           = Convert.FromBase64String(parts[0]);
+                                    _iv                  = Convert.FromBase64String(parts[1]);
+                                    _isHandshakeComplete = true;
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 收到密钥长度: {_sharedKey.Length} 字节");
+                                    return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED");
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 握手失败: {ex.Message}");
+                                return null;
+                            }
+                        }
                     }
                     else
                     {
@@ -165,6 +192,25 @@ namespace DtlsUdpLibrary
                                 return null;
                             }
                         }
+                        // 在P2P场景中，客户端模式也需要能够处理握手请求
+                        else if (message == "HELLO_DTLS")
+                        {
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 客户端收到DTLS握手请求");
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 开始DTLS {_handshakeOptions.ProtocolVersion} 握手过程");
+
+                            // 生成安全的会话密钥和IV
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 生成会话密钥和IV");
+                            _sharedKey = DtlsCryptoHelper.GenerateRandomKey(_encryptionOptions);
+                            _iv        = DtlsCryptoHelper.GenerateRandomIV(_encryptionOptions);
+
+                            _isHandshakeComplete = true;
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
+
+                            // 发送密钥和IV（在实际应用中，这里应该使用非对称加密传输密钥）
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 发送握手响应，密钥长度: {_sharedKey.Length} 字节");
+                            string response = $"DTLS_ESTABLISHED:{Convert.ToBase64String(_sharedKey)}:{Convert.ToBase64String(_iv)}";
+                            return Encoding.UTF8.GetBytes(response);
+                        }
                     }
 
 
@@ -175,12 +221,21 @@ namespace DtlsUdpLibrary
                         {
                             // 解密数据
                             byte[] decryptedData = Decrypt(data);
-                            return decryptedData;
+                            if (decryptedData != null && decryptedData.Length > 0)
+                            {
+                                return decryptedData;
+                            }
+                            else
+                            {
+                                Console.WriteLine($"解密返回空数据，可能不是加密数据");
+                                return null;
+                            }
                         }
                         catch (Exception ex)
                         {
                             Console.WriteLine($"处理加密数据失败: {ex.Message}");
-                            return null;
+                            // 如果解密失败，尝试直接返回原始数据（可能是明文消息）
+                            return data;
                         }
                     }
 

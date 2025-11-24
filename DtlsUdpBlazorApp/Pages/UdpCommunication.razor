@@ -269,8 +269,8 @@
 				Timestamp  = msgInfo.Timestamp,
 				SessionId  = msgInfo.SessionId ?? ""
 			});
+			StateHasChanged();
 		});
-		StateHasChanged();
 	}
 
 	private void HandleSessionConnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo)
