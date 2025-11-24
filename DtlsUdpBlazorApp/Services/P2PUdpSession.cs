@@ -75,8 +75,8 @@ namespace DtlsUdpBlazorApp.Services
                 // 初始化DTLS处理器（如果启用）
                 if (_enableDtls)
                 {
-                    // 在P2P场景中，根据端口号决定角色：端口号较小的一方作为服务器
-                    // 这样确保只有一方主动发起握手，避免握手冲突
+                    // 在P2P场景中，基于端口号决定服务器/客户端角色
+                    // 端口较小的作为服务器，端口较大的作为客户端
                     var remotePort = int.Parse(_remoteEndPoint.ToString().Split(':').Last());
                     bool isServer = _localPort < remotePort;
                     
@@ -165,7 +165,7 @@ namespace DtlsUdpBlazorApp.Services
                 // 检查是否来自预期的远程端点
                 if (remoteEndPoint.ToString() == _remoteEndPoint.ToString())
                 {
-                    ProcessReceivedData(bytesReceived, remoteEndPoint);
+                    ProcessReceivedData(_receiveBuffer, bytesReceived, remoteEndPoint);
                 }
 
                 // 继续接收
@@ -190,14 +190,14 @@ namespace DtlsUdpBlazorApp.Services
         /// <summary>
         /// 处理接收到的数据
         /// </summary>
-        private async void ProcessReceivedData(int bytesReceived, EndPoint remoteEndPoint)
+        private async void ProcessReceivedData(byte[] bufferData, int bytesReceived, EndPoint remoteEndPoint)
         {
             if (bytesReceived == 0) return;
 
             try
             {
                 byte[] receivedData = new byte[bytesReceived];
-                Array.Copy(_receiveBuffer, receivedData, bytesReceived);
+                Array.Copy(bufferData, receivedData, bytesReceived);
 
                 string message;
                 
@@ -220,13 +220,20 @@ namespace DtlsUdpBlazorApp.Services
                             _logger.LogDebug($"DTLS握手处理结果: {SessionId}, 响应消息: {processedMessage}");
                             
                             // 如果是握手响应，需要发送回去
-                            if (processedMessage.StartsWith("DTLS_ESTABLISHED:") || processedMessage == "DTLS_ESTABLISHED")
+                            if (processedMessage.StartsWith("DTLS_ESTABLISHED:"))
                             {
                                 // 发送握手响应
                                 await Task.Run(() => _sharedSocket!.SendTo(processedData, _remoteEndPoint));
                                 _logger.LogDebug($"发送DTLS握手响应: {SessionId}, 目标地址: {_remoteEndPoint}");
                                 
                                 // 握手响应已发送，等待握手完成
+                                return;
+                            }
+                            // 如果是握手确认消息，握手已完成
+                            else if (processedMessage == "DTLS_ESTABLISHED")
+                            {
+                                _logger.LogDebug($"收到DTLS握手确认消息，握手完成: {SessionId}");
+                                // 握手确认消息，不需要发送响应，握手已完成
                                 return;
                             }
                             
@@ -294,31 +301,63 @@ namespace DtlsUdpBlazorApp.Services
             {
                 _logger.LogDebug($"开始DTLS握手: {SessionId}");
                 
-                // 在P2P场景中，简化角色判断逻辑
-                // 双方都主动发起握手请求，避免死锁
-                var handshakeData = Encoding.UTF8.GetBytes("HELLO_DTLS");
-                await Task.Run(() => _sharedSocket!.SendTo(handshakeData, _remoteEndPoint));
-                _logger.LogDebug($"发送DTLS握手请求: {SessionId}, 目标地址: {_remoteEndPoint}");
+                // 在P2P场景中，基于端口号决定角色：端口较小的作为服务器，端口较大的作为客户端
+                var remotePort = int.Parse(_remoteEndPoint.ToString().Split(':').Last());
+                bool isServer = _localPort < remotePort;
                 
-                // 等待握手完成（最多等待10秒，增加超时时间）
-                var handshakeTimeout = TimeSpan.FromSeconds(10);
-                var startTime = DateTime.Now;
-                
-                while (!_dtlsHandler.IsHandshakeComplete)
+                if (isServer)
                 {
-                    if (DateTime.Now - startTime > handshakeTimeout)
+                    _logger.LogDebug($"作为DTLS服务器等待客户端握手请求: {SessionId}");
+                    // 服务器模式：等待客户端发送握手请求
+                    
+                    // 等待握手请求（最多等待15秒）
+                    var handshakeTimeout = TimeSpan.FromSeconds(15);
+                    var startTime = DateTime.Now;
+                    
+                    while (!_dtlsHandler.IsHandshakeComplete)
                     {
-                        _logger.LogError($"DTLS握手超时: {SessionId}, 握手状态: {_dtlsHandler.IsHandshakeComplete}");
-                        throw new TimeoutException($"DTLS握手超时: {SessionId}");
+                        if (DateTime.Now - startTime > handshakeTimeout)
+                        {
+                            _logger.LogError($"DTLS握手超时: {SessionId}, 握手状态: {_dtlsHandler.IsHandshakeComplete}");
+                            throw new TimeoutException($"DTLS握手超时: {SessionId}");
+                        }
+                        
+                        await Task.Delay(500); // 等待500毫秒再检查
                     }
+                }
+                else
+                {
+                    _logger.LogDebug($"作为DTLS客户端主动发送握手请求: {SessionId}");
+                    // 客户端模式：主动发送握手请求
                     
-                    await Task.Delay(200); // 等待200毫秒再检查，减少日志输出频率
+                    // 立即发送握手请求
+                    var handshakeData = Encoding.UTF8.GetBytes("HELLO_DTLS");
+                    await Task.Run(() => _sharedSocket!.SendTo(handshakeData, _remoteEndPoint));
+                    _logger.LogDebug($"发送DTLS握手请求: {SessionId}");
                     
-                    // 每2秒重发一次握手请求，防止消息丢失
-                    if ((DateTime.Now - startTime).TotalSeconds % 2 < 0.2)
+                    // 等待握手完成（最多等待15秒）
+                    var handshakeTimeout = TimeSpan.FromSeconds(15);
+                    var startTime = DateTime.Now;
+                    var retryCount = 0;
+                    const int maxRetries = 3;
+                    
+                    while (!_dtlsHandler.IsHandshakeComplete)
                     {
-                        await Task.Run(() => _sharedSocket!.SendTo(handshakeData, _remoteEndPoint));
-                        _logger.LogDebug($"重发DTLS握手请求: {SessionId}, 已等待: {(DateTime.Now - startTime).TotalSeconds:F2}秒");
+                        if (DateTime.Now - startTime > handshakeTimeout)
+                        {
+                            _logger.LogError($"DTLS握手超时: {SessionId}, 握手状态: {_dtlsHandler.IsHandshakeComplete}");
+                            throw new TimeoutException($"DTLS握手超时: {SessionId}");
+                        }
+                        
+                        // 每5秒重发一次握手请求，最多重试3次
+                        if (retryCount < maxRetries && (DateTime.Now - startTime).TotalSeconds >= retryCount * 5)
+                        {
+                            await Task.Run(() => _sharedSocket!.SendTo(handshakeData, _remoteEndPoint));
+                            _logger.LogDebug($"重发DTLS握手请求 (重试 {retryCount + 1}/{maxRetries}): {SessionId}");
+                            retryCount++;
+                        }
+                        
+                        await Task.Delay(500); // 等待500毫秒再检查
                     }
                 }
                 

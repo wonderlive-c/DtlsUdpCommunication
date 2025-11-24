@@ -36,13 +36,12 @@ namespace DtlsUdpBlazorApp.Services
     /// <summary>
     /// P2P UDP通信服务 - 实现真正的对等网络通信
     /// </summary>
-    public class P2PUdpCommunicationService : IHostedService, IDisposable
+    public class P2PUdpCommunicationService(ILogger<P2PUdpCommunicationService> logger) : IHostedService, IDisposable
     {
-        private readonly ILogger<P2PUdpCommunicationService> _logger;
-        private readonly ConcurrentDictionary<string, P2PUdpSession> _sessions = new();
+        private readonly ConcurrentDictionary<string, P2PUdpSession>     _sessions     = new();
         private readonly ConcurrentDictionary<string, P2PUdpSessionInfo> _sessionInfos = new();
-        private readonly object _lock = new object();
-        private bool _isDisposed = false;
+        private readonly object                                          _lock         = new object();
+        private          bool                                            _isDisposed   = false;
 
         // 本地监听端口
         private int _localPort = 5000;
@@ -61,11 +60,6 @@ namespace DtlsUdpBlazorApp.Services
         public event EventHandler<P2PSessionDisconnectedEventArgs>? SessionDisconnected;
         public event EventHandler<P2PMessageReceivedEventArgs>? MessageReceived;
 
-        public P2PUdpCommunicationService(ILogger<P2PUdpCommunicationService> logger)
-        {
-            _logger = logger;
-        }
-
         /// <summary>
         /// 获取或设置本地监听端口
         /// </summary>
@@ -77,7 +71,7 @@ namespace DtlsUdpBlazorApp.Services
                 if (_localPort != value)
                 {
                     _localPort = value;
-                    _logger.LogInformation($"本地端口已设置为: {_localPort}");
+                    logger.LogInformation($"本地端口已设置为: {_localPort}");
                 }
             }
         }
@@ -93,7 +87,7 @@ namespace DtlsUdpBlazorApp.Services
                 if (_enableDtls != value)
                 {
                     _enableDtls = value;
-                    _logger.LogInformation($"DTLS加密已{(value ? "启用" : "禁用")}");
+                    logger.LogInformation($"DTLS加密已{(value ? "启用" : "禁用")}");
                 }
             }
         }
@@ -112,7 +106,7 @@ namespace DtlsUdpBlazorApp.Services
             {
                 _certificate = certificate;
             }
-            _logger.LogInformation("证书已设置");
+            logger.LogInformation("证书已设置");
             return Task.CompletedTask;
         }
 
@@ -122,7 +116,7 @@ namespace DtlsUdpBlazorApp.Services
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             // 不自动启动，等待手动调用StartP2PService方法
-            _logger.LogInformation("P2P UDP通信服务已初始化，等待手动启动");
+            logger.LogInformation("P2P UDP通信服务已初始化，等待手动启动");
         }
 
         /// <summary>
@@ -132,12 +126,12 @@ namespace DtlsUdpBlazorApp.Services
         {
             if (_sharedSocket != null)
             {
-                _logger.LogWarning("P2P UDP通信服务已经在运行中");
+                logger.LogWarning("P2P UDP通信服务已经在运行中");
                 return;
             }
 
             _localPort = localPort;
-            _logger.LogInformation($"手动启动P2P UDP通信服务，端口: {_localPort}");
+            logger.LogInformation($"手动启动P2P UDP通信服务，端口: {_localPort}");
             
             // 创建共享Socket
             _sharedSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -147,10 +141,10 @@ namespace DtlsUdpBlazorApp.Services
             if (_enableDtls && _certificate == null)
             {
                 _certificate = DtlsCryptoHelper.GenerateSelfSignedCertificate("P2P-UDP-Node");
-                _logger.LogInformation("已生成默认自签名证书");
+                logger.LogInformation("已生成默认自签名证书");
             }
 
-            _logger.LogInformation("P2P UDP通信服务已手动启动");
+            logger.LogInformation("P2P UDP通信服务已手动启动");
         }
 
         /// <summary>
@@ -159,7 +153,7 @@ namespace DtlsUdpBlazorApp.Services
         public async Task StopAsync(CancellationToken cancellationToken)
         {
             // 不自动停止，等待手动调用StopP2PServiceAsync方法
-            _logger.LogInformation("P2P UDP通信服务已停止（自动停止）");
+            logger.LogInformation("P2P UDP通信服务已停止（自动停止）");
         }
 
         /// <summary>
@@ -169,11 +163,11 @@ namespace DtlsUdpBlazorApp.Services
         {
             if (_sharedSocket == null)
             {
-                _logger.LogWarning("P2P UDP通信服务未运行");
+                logger.LogWarning("P2P UDP通信服务未运行");
                 return;
             }
 
-            _logger.LogInformation("手动停止P2P UDP通信服务");
+            logger.LogInformation("手动停止P2P UDP通信服务");
             
             // 断开所有会话
             foreach (var session in _sessions.Values)
@@ -188,7 +182,7 @@ namespace DtlsUdpBlazorApp.Services
             _sharedSocket?.Dispose();
             _sharedSocket = null;
 
-            _logger.LogInformation("P2P UDP通信服务已手动停止");
+            logger.LogInformation("P2P UDP通信服务已手动停止");
         }
 
         /// <summary>
@@ -209,7 +203,7 @@ namespace DtlsUdpBlazorApp.Services
 
             if (_sessions.ContainsKey(sessionId))
             {
-                _logger.LogWarning($"会话已存在: {sessionId}");
+                logger.LogWarning($"会话已存在: {sessionId}");
                 return sessionId;
             }
 
@@ -239,12 +233,12 @@ namespace DtlsUdpBlazorApp.Services
                 // 触发连接事件
                 SessionConnected?.Invoke(this, new P2PSessionConnectedEventArgs(sessionInfo));
 
-                _logger.LogInformation($"创建P2P会话成功: {sessionId}");
+                logger.LogInformation($"创建P2P会话成功: {sessionId}");
                 return sessionId;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"创建P2P会话失败: {remoteEndPoint}");
+                logger.LogError(ex, $"创建P2P会话失败: {remoteEndPoint}");
                 throw;
             }
         }
@@ -271,11 +265,11 @@ namespace DtlsUdpBlazorApp.Services
                     sessionInfo.LastActivityTime = DateTime.Now;
                 }
 
-                _logger.LogDebug($"发送消息到会话 {sessionId}: {message}");
+                logger.LogDebug($"发送消息到会话 {sessionId}: {message}");
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"发送消息失败: {sessionId}");
+                logger.LogError(ex, $"发送消息失败: {sessionId}");
                 throw;
             }
         }
@@ -295,7 +289,7 @@ namespace DtlsUdpBlazorApp.Services
                     SessionDisconnected?.Invoke(this, new P2PSessionDisconnectedEventArgs(sessionInfo));
                 }
 
-                _logger.LogInformation($"已断开会话: {sessionId}");
+                logger.LogInformation($"已断开会话: {sessionId}");
             }
         }
 
