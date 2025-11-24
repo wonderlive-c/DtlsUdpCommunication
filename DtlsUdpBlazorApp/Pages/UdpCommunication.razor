@@ -9,312 +9,339 @@
 <h1>UDP通信中心</h1>
 
 <div class="container">
-    <div class="row mb-4">
-        <div class="col-md-6">
-            <div class="card">
-                <div class="card-header">
-                    连接状态
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <label class="form-label">本地IP:</label>
-                        <input type="text" class="form-control" @bind="LocalIpAddress" placeholder="127.0.0.1" />
-                    </div>
-                    <div class="mb-3">
-                    <label class="form-label">本地端口:</label>
-                    <input type="number" class="form-control" @bind="LocalPort" placeholder="5000" />
-                </div>
-                <div class="mb-3 form-check">
-                    <input type="checkbox" class="form-check-input" id="serverEnableDtls" @bind="ServerEnableDtls" />
-                    <label class="form-check-label" for="serverEnableDtls">启用DTLS加密</label>
-                </div>
-                    <div class="mb-3">
-                        <label class="form-label">目标IP:</label>
-                        <input type="text" class="form-control" @bind="RemoteIpAddress" placeholder="127.0.0.1" />
-                    </div>
-                    <div class="mb-3">
-                          <label class="form-label">目标端口:</label>
-                          <input type="number" class="form-control" @bind="RemotePort" placeholder="5001" />
-                      </div>
-                      <div class="mb-3 form-check">
-                          <input type="checkbox" class="form-check-input" @bind="EnableDtls" id="enableDtls" />
-                          <label class="form-check-label" for="enableDtls">启用DTLS加密</label>
-                      </div>
-                    <button class="btn btn-primary" @onclick="StartServer" disabled="@ServerRunning">启动服务器</button>
-                    <button class="btn btn-danger ms-2" @onclick="StopServer" disabled="@(!ServerRunning)">停止服务器</button>
-                    <button class="btn btn-success ms-2" @onclick="ConnectToServer" disabled="@ClientConnected">连接服务器</button>
-                    <button class="btn btn-warning ms-2" @onclick="DisconnectFromServer" disabled="@(!ClientConnected)">断开连接</button>
-                </div>
-                <div class="card-footer">
-                    <span class="badge @(ServerRunning ? "bg-success" : "bg-secondary")">服务器: @(ServerRunning ? "运行中" : "已停止")</span>
-                    <span class="badge @(ClientConnected ? "bg-success" : "bg-secondary") ms-2">客户端: @(ClientConnected ? "已连接" : "未连接")</span>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="card">
-                <div class="card-header">
-                    发送消息
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <label class="form-label">选择会话:</label>
-                        <select class="form-control" @bind="SelectedSessionId">
-                            <option value="">全部会话</option>
-                            @foreach (var session in Sessions) {
-                                <option value="@session.SessionId">@session.RemoteEndPoint.ToString()</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">消息内容:</label>
-                        <textarea class="form-control" rows="3" @bind="MessageToSend" placeholder="输入要发送的消息..."></textarea>
-                    </div>
-                    <button class="btn btn-primary" @onclick="SendMessage" disabled="@(!(ServerRunning || ClientConnected))">发送消息</button>
-                </div>
-            </div>
-        </div>
-    </div>
+	<div class="row mb-4">
+		<div class="col-md-6">
+			<div class="card">
+				<div class="card-header">
+					连接状态
+				</div>
+				<div class="card-body">
+					<div class="mb-3">
+						<label class="form-label">本地IP:</label>
+						<input type="text" class="form-control" @bind="LocalIpAddress" placeholder="127.0.0.1"/>
+					</div>
+					<div class="mb-3">
+						<label class="form-label">本地端口:</label>
+						<input type="number" class="form-control" @bind="LocalPort" placeholder="5000"/>
+					</div>
+					<div class="mb-3 form-check">
+						<input type="checkbox" class="form-check-input" id="serverEnableDtls" @bind="ServerEnableDtls"/>
+						<label class="form-check-label" for="serverEnableDtls">启用DTLS加密</label>
+					</div>
+					<div class="mb-3">
+						<label class="form-label">目标IP:</label>
+						<input type="text" class="form-control" @bind="RemoteIpAddress" placeholder="127.0.0.1"/>
+					</div>
+					<div class="mb-3">
+						<label class="form-label">目标端口:</label>
+						<input type="number" class="form-control" @bind="RemotePort" placeholder="5001"/>
+					</div>
+					<div class="mb-3 form-check">
+						<input type="checkbox" class="form-check-input" @bind="EnableDtls" id="enableDtls"/>
+						<label class="form-check-label" for="enableDtls">启用DTLS加密</label>
+					</div>
+					<button class="btn btn-primary" @onclick="StartServer" disabled="@ServerRunning">启动服务器</button>
+					<button class="btn btn-danger ms-2" @onclick="StopServer" disabled="@(!ServerRunning)">停止服务器</button>
+					<button class="btn btn-success ms-2" @onclick="ConnectToServer" disabled="@ClientConnected">连接服务器</button>
+					<button class="btn btn-warning ms-2" @onclick="DisconnectFromServer" disabled="@(!ClientConnected)">断开连接</button>
+				</div>
+				<div class="card-footer">
+					<span class="badge @(ServerRunning ? "bg-success" : "bg-secondary")">服务器: @(ServerRunning ? "运行中" : "已停止")</span>
+					<span class="badge @(ClientConnected ? "bg-success" : "bg-secondary") ms-2">客户端: @(ClientConnected ? "已连接" : "未连接")</span>
+				</div>
+			</div>
+		</div>
+		<div class="col-md-6">
+			<div class="card">
+				<div class="card-header">
+					发送消息
+				</div>
+				<div class="card-body">
+					<div class="mb-3">
+						<label class="form-label">选择会话:</label>
+						<select class="form-control" @bind="SelectedSessionId">
+							<option value="">全部会话</option>
+							@foreach (var session in Sessions)
+							{
+								<option value="@session.SessionId">@session.RemoteEndPoint.ToString()</option>
+							}
+						</select>
+					</div>
+					<div class="mb-3">
+						<label class="form-label">消息内容:</label>
+						<textarea class="form-control" rows="3" @bind="MessageToSend" placeholder="输入要发送的消息..."></textarea>
+					</div>
+					<button class="btn btn-primary" @onclick="SendMessage" disabled="@(!(ServerRunning || ClientConnected))">发送消息</button>
+				</div>
+			</div>
+		</div>
+	</div>
 
-    <div class="row mb-4">
-        <div class="col-md-12">
-            <div class="card">
-                <div class="card-header">
-                    活跃会话 (@Sessions.Count)
-                </div>
-                <div class="card-body">
-                    <table class="table table-striped">
-                        <thead>
-                            <tr>
-                                <th>会话ID</th>
-                                <th>远程端点</th>
-                                <th>创建时间</th>
-                                <th>最后活动</th>
-                                <th>加密状态</th>
-                                <th>操作</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var session in Sessions) {
-                                <tr>
-                                    <td>@session.SessionId</td>
-                                    <td>@session.RemoteEndPoint.ToString()</td>
-                                    <td>@session.ConnectedTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
-                                    <td>@session.LastActivityTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
-                                    <td>
-                                        <span class="badge @(session.IsEncrypted ? "bg-success" : "bg-secondary")">
-                                            @(session.IsEncrypted ? "已加密" : "未加密")
-                                        </span>
-                                    </td>
-                                    <td>
-                                        <button class="btn btn-sm btn-danger" @onclick="() => DisconnectSession(session.SessionId)">断开</button>
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
+	<div class="row mb-4">
+		<div class="col-md-12">
+			<div class="card">
+				<div class="card-header">
+					活跃会话 (@Sessions.Count)
+				</div>
+				<div class="card-body">
+					<table class="table table-striped">
+						<thead>
+						<tr>
+							<th>会话ID</th>
+							<th>远程端点</th>
+							<th>创建时间</th>
+							<th>最后活动</th>
+							<th>加密状态</th>
+							<th>操作</th>
+						</tr>
+						</thead>
+						<tbody>
+						@foreach (var session in Sessions)
+						{
+							<tr>
+								<td>@session.SessionId</td>
+								<td>@session.RemoteEndPoint.ToString()</td>
+								<td>@session.ConnectedTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+								<td>@session.LastActivityTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+								<td>
+									<span class="badge @(session.IsEncrypted ? "bg-success" : "bg-secondary")">
+										@(session.IsEncrypted ? "已加密" : "未加密")
+									</span>
+								</td>
+								<td>
+									<button class="btn btn-sm btn-danger" @onclick="() => DisconnectSession(session.SessionId)">断开</button>
+								</td>
+							</tr>
+						}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+	</div>
 
-    <div class="row">
-        <div class="col-md-12">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    消息记录
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="ClearMessageHistory">清空历史</button>
-                </div>
-                <div class="card-body" style="height: 400px; overflow-y: auto;">
-                    @foreach (var message in MessageHistory) {
-                        <div class="mb-2 p-2 border rounded @(message.IsOutgoing ? "bg-primary text-white text-right" : "bg-light text-left")">
-                            <small>@message.Timestamp.ToString("HH:mm:ss") @(message.IsOutgoing ? "(发送)" : "(接收)")</small>
-                            <p class="mb-0">@message.Content</p>
-                            <small class="text-muted">@message.SessionId</small>
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-    </div>
+	<div class="row">
+		<div class="col-md-12">
+			<div class="card">
+				<div class="card-header d-flex justify-content-between align-items-center">
+					消息记录
+					<button class="btn btn-sm btn-outline-secondary" @onclick="ClearMessageHistory">清空历史</button>
+				</div>
+				<div class="card-body" style="height: 400px; overflow-y: auto;">
+					@foreach (var message in MessageHistory)
+					{
+						<div class="mb-2 p-2 border rounded @(message.IsOutgoing ? "bg-primary text-white text-right" : "bg-light text-left")">
+							<small>@message.Timestamp.ToString("HH:mm:ss") @(message.IsOutgoing ? "(发送)" : "(接收)")</small>
+							<p class="mb-0">@message.Content</p>
+							<small class="text-muted">@message.SessionId</small>
+						</div>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
 </div>
 
 @code {
-    private string LocalIpAddress { get; set; } = "127.0.0.1";
-    private int LocalPort { get; set; } = 5000;
-    private string RemoteIpAddress { get; set; } = "127.0.0.1";
-    private int RemotePort { get; set; } = 5001;
-    private bool EnableDtls { get; set; } = false;
-    private bool ServerEnableDtls { get; set; } = false;
-    private bool ServerRunning { get; set; }
-    private bool ClientConnected { get; set; }
-    private string MessageToSend { get; set; } = string.Empty;
-    private string SelectedSessionId { get; set; } = string.Empty;
-    private List<UdpMessage> MessageHistory { get; set; } = new();
-    private List<UdpSessionInfo> Sessions { get; set; } = new();
+	private string               LocalIpAddress    { get; set; } = "127.0.0.1";
+	private int                  LocalPort         { get; set; } = 5000;
+	private string               RemoteIpAddress   { get; set; } = "127.0.0.1";
+	private int                  RemotePort        { get; set; } = 5001;
+	private bool                 EnableDtls        { get; set; } = false;
+	private bool                 ServerEnableDtls  { get; set; } = false;
+	private bool                 ServerRunning     { get; set; }
+	private bool                 ClientConnected   { get; set; }
+	private string               MessageToSend     { get; set; } = string.Empty;
+	private string               SelectedSessionId { get; set; } = string.Empty;
+	private List<UdpMessage>     MessageHistory    { get; set; } = new();
+	private List<UdpSessionInfo> Sessions          { get; set; } = new();
 
-    protected override void OnInitialized() {
-        base.OnInitialized();
-        // 订阅事件
-        UdpService.MessageReceived += HandleMessageReceived;
-        UdpService.SessionConnected += HandleSessionConnected;
-        UdpService.SessionDisconnected += HandleSessionDisconnected;
-    }
+	protected override void OnInitialized()
+	{
+		base.OnInitialized();
+		// 订阅事件
+		UdpService.MessageReceived     += HandleMessageReceived;
+		UdpService.SessionConnected    += HandleSessionConnected;
+		UdpService.SessionDisconnected += HandleSessionDisconnected;
+	}
 
-    private async Task StartServer() {
-        try {
-            await UdpService.StartServerAsync(LocalPort, ServerEnableDtls);
-            ServerRunning = true;
-            // 重置会话列表
-            Sessions.Clear();
-        } catch (Exception ex) {
-            await ShowError(ex.Message);
-        }
-    }
+	private async Task StartServer()
+	{
+		try
+		{
+			await UdpService.StartServerAsync(LocalPort, ServerEnableDtls);
+			ServerRunning = true;
+			// 重置会话列表
+			Sessions.Clear();
+		}
+		catch (Exception ex) { await ShowError(ex.Message); }
+	}
 
-    private async Task StopServer() {
-        try {
-            await UdpService.StopServerAsync();
-            ServerRunning = false;
-            Sessions.Clear();
-        } catch (Exception ex) {
-            await ShowError(ex.Message);
-        }
-    }
+	private async Task StopServer()
+	{
+		try
+		{
+			await UdpService.StopServerAsync();
+			ServerRunning = false;
+			Sessions.Clear();
+		}
+		catch (Exception ex) { await ShowError(ex.Message); }
+	}
 
-    private async Task ConnectToServer() {
-        try {
-            await UdpService.ConnectToServerAsync(RemoteIpAddress, RemotePort, EnableDtls);
-            ClientConnected = true;
-        } catch (Exception ex) {
-            await ShowError(ex.Message);
-        }
-    }
+	private async Task ConnectToServer()
+	{
+		try
+		{
+			await UdpService.ConnectToServerAsync(RemoteIpAddress, RemotePort, EnableDtls);
+			ClientConnected = true;
+		}
+		catch (Exception ex) { await ShowError(ex.Message); }
+	}
 
-    private async Task DisconnectFromServer() {
-        try {
-            await UdpService.DisconnectFromServerAsync();
-            ClientConnected = false;
-        } catch (Exception ex) {
-            await ShowError(ex.Message);
-        }
-    }
+	private async Task DisconnectFromServer()
+	{
+		try
+		{
+			await UdpService.DisconnectFromServerAsync();
+			ClientConnected = false;
+		}
+		catch (Exception ex) { await ShowError(ex.Message); }
+	}
 
-    private async Task SendMessage() {
-        if (string.IsNullOrWhiteSpace(MessageToSend)) {
-            await ShowError("消息内容不能为空");
-            return;
-        }
+	private async Task SendMessage()
+	{
+		if (string.IsNullOrWhiteSpace(MessageToSend))
+		{
+			await ShowError("消息内容不能为空");
+			return;
+		}
 
-        try {
-            if (!string.IsNullOrWhiteSpace(SelectedSessionId)) {
-                // 发送给特定会话
-                await UdpService.SendMessageToSessionAsync(SelectedSessionId, MessageToSend);
-            } else if (ClientConnected) {
-                // 客户端模式发送
-                await UdpService.SendMessageToServerAsync(MessageToSend);
-            } else if (ServerRunning) {
-                // 服务器模式广播
-                await UdpService.BroadcastMessageAsync(MessageToSend);
-            }
+		try
+		{
+			if (!string.IsNullOrWhiteSpace(SelectedSessionId))
+			{
+				// 发送给特定会话
+				await UdpService.SendMessageToSessionAsync(SelectedSessionId, MessageToSend);
+			}
+			else if (ClientConnected)
+			{
+				// 客户端模式发送
+				await UdpService.SendMessageToServerAsync(MessageToSend);
+			}
+			else if (ServerRunning)
+			{
+				// 服务器模式广播
+				await UdpService.BroadcastMessageAsync(MessageToSend);
+			}
 
-            // 添加到消息历史
-            MessageHistory.Add(new UdpMessage {
-                Content = MessageToSend,
-                IsOutgoing = true,
-                Timestamp = DateTime.Now,
-                SessionId = SelectedSessionId
-            });
+			// 添加到消息历史
+			MessageHistory.Add(new UdpMessage
+			{
+				Content    = MessageToSend,
+				IsOutgoing = true,
+				Timestamp  = DateTime.Now,
+				SessionId  = SelectedSessionId
+			});
 
-            MessageToSend = string.Empty;
-        } catch (Exception ex) {
-            await ShowError(ex.Message);
-        }
-    }
+			MessageToSend = string.Empty;
+		}
+		catch (Exception ex) { await ShowError(ex.Message); }
+	}
 
-    private async Task DisconnectSession(string sessionId) {
-        try {
-            await UdpService.DisconnectSessionAsync(sessionId);
-        } catch (Exception ex) {
-            await ShowError(ex.Message);
-        }
-    }
+	private async Task DisconnectSession(string sessionId)
+	{
+		try { await UdpService.DisconnectSessionAsync(sessionId); }
+		catch (Exception ex) { await ShowError(ex.Message); }
+	}
 
-    private void HandleMessageReceived(DtlsUdpBlazorApp.Services.MessageInfo msgInfo) {
-         // 更新会话的最后活动时间
-         var session = Sessions.FirstOrDefault(s => s.SessionId == msgInfo.SessionId);
-         if (session != null) {
-             session.LastActivityTime = DateTime.Now;
-         }
-         
-         MessageHistory.Add(new UdpMessage {
-             Content = msgInfo.Message,
-             IsOutgoing = false,
-             Timestamp = msgInfo.Timestamp,
-             SessionId = msgInfo.SessionId ?? ""
-         });
-         StateHasChanged();
-     }
+	private void HandleMessageReceived(DtlsUdpBlazorApp.Services.MessageInfo msgInfo)
+	{
+		// 更新会话的最后活动时间
+		InvokeAsync(() =>
+		{
+			var session = Sessions.FirstOrDefault(s => s.SessionId == msgInfo.SessionId);
+			if (session != null) { session.LastActivityTime = DateTime.Now; }
 
-    private void HandleSessionConnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo) {
-        Sessions.Add(new UdpSessionInfo {
-            SessionId = sessionInfo.SessionId,
-            RemoteEndPoint = sessionInfo.RemoteEndPoint,
-            ConnectedTime = sessionInfo.ConnectedTime,
-            LastActivityTime = sessionInfo.LastActivityTime,
-            IsEncrypted = sessionInfo.IsEncrypted
-        });
-        StateHasChanged();
-    }
+			MessageHistory.Add(new UdpMessage
+			{
+				Content    = msgInfo.Message,
+				IsOutgoing = false,
+				Timestamp  = msgInfo.Timestamp,
+				SessionId  = msgInfo.SessionId ?? ""
+			});
+		});
+		StateHasChanged();
+	}
 
-    private void HandleSessionDisconnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo) {
-        var session = Sessions.FirstOrDefault(s => s.SessionId == sessionInfo.SessionId);
-        if (session != null) {
-            Sessions.Remove(session);
-            StateHasChanged();
-        }
-    }
-    
-    private void ClearMessageHistory() {
-        MessageHistory.Clear();
-        StateHasChanged();
-    }
+	private void HandleSessionConnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo)
+	{
+		Sessions.Add(new UdpSessionInfo
+		{
+			SessionId        = sessionInfo.SessionId,
+			RemoteEndPoint   = sessionInfo.RemoteEndPoint,
+			ConnectedTime    = sessionInfo.ConnectedTime,
+			LastActivityTime = sessionInfo.LastActivityTime,
+			IsEncrypted      = sessionInfo.IsEncrypted
+		});
+		StateHasChanged();
+	}
 
-    private async Task ShowError(string message) {
-        // 简单的错误处理，实际应用中可以使用更复杂的通知系统
-        MessageHistory.Add(new UdpMessage {
-            Content = $"错误: {message}",
-            IsOutgoing = false,
-            Timestamp = DateTime.Now,
-            SessionId = "System"
-        });
-        StateHasChanged();
-    }
+	private void HandleSessionDisconnected(DtlsUdpBlazorApp.Services.UdpSessionInfo sessionInfo)
+	{
+		var session = Sessions.FirstOrDefault(s => s.SessionId == sessionInfo.SessionId);
+		if (session != null)
+		{
+			Sessions.Remove(session);
+			StateHasChanged();
+		}
+	}
+
+	private void ClearMessageHistory()
+	{
+		MessageHistory.Clear();
+		StateHasChanged();
+	}
+
+	private async Task ShowError(string message)
+	{
+		// 简单的错误处理，实际应用中可以使用更复杂的通知系统
+		MessageHistory.Add(new UdpMessage
+		{
+			Content    = $"错误: {message}",
+			IsOutgoing = false,
+			Timestamp  = DateTime.Now,
+			SessionId  = "System"
+		});
+		StateHasChanged();
+	}
 
 
+	public void Dispose()
+	{
+		UdpService.MessageReceived     -= HandleMessageReceived;
+		UdpService.SessionConnected    -= HandleSessionConnected;
+		UdpService.SessionDisconnected -= HandleSessionDisconnected;
+	}
 
-    public void Dispose() {
-        UdpService.MessageReceived -= HandleMessageReceived;
-        UdpService.SessionConnected -= HandleSessionConnected;
-        UdpService.SessionDisconnected -= HandleSessionDisconnected;
-    }
+	// 消息模型
+	private class UdpMessage
+	{
+		public required string   Content    { get; set; }
+		public          bool     IsOutgoing { get; set; }
+		public          DateTime Timestamp  { get; set; }
+		public required string   SessionId  { get; set; }
+	}
 
-    // 消息模型
-    private class UdpMessage {
-        public required string Content { get; set; }
-        public bool IsOutgoing { get; set; }
-        public DateTime Timestamp { get; set; }
-        public required string SessionId { get; set; }
-    }
+	// 会话信息模型
+	public class UdpSessionInfo
+	{
+		public required string   SessionId          { get; set; } // 从Id改为SessionId
+		public required string   RemoteEndPoint     { get; set; }
+		public          DateTime ConnectedTime      { get; set; } // 从CreationTime改为ConnectedTime
+		public          DateTime LastActivityTime   { get; set; }
+		public          bool     IsEncrypted        { get; set; }
+		public          string   Status             => IsEncrypted ? "加密连接" : "未加密连接";
+		public          string   ConnectionDuration => (DateTime.Now - ConnectedTime).ToString(@"hh\:mm\:ss");
+	}
 
-    // 会话信息模型
-    public class UdpSessionInfo {
-        public required string SessionId { get; set; } // 从Id改为SessionId
-        public required string RemoteEndPoint { get; set; }
-        public DateTime ConnectedTime { get; set; } // 从CreationTime改为ConnectedTime
-        public DateTime LastActivityTime { get; set; }
-        public bool IsEncrypted { get; set; }
-        public string Status => IsEncrypted ? "加密连接" : "未加密连接";
-        public string ConnectionDuration => (DateTime.Now - ConnectedTime).ToString(@"hh\:mm\:ss");
-    }
 }
