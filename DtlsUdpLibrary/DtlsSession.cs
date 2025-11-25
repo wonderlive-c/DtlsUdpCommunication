@@ -14,7 +14,7 @@ namespace DtlsUdpLibrary
         private readonly IPEndPoint _remoteEndPoint;
         private readonly IUdpTransport _udpTransport;
         private readonly DtlsHandler _dtlsHandler;
-        private SessionStatus _status = SessionStatus.Open;
+        private SessionStatus _status = SessionStatus.Initialized;
         private bool _disposed = false;
         private readonly object _statusLock = new object();
         private readonly DateTime _creationTime;
@@ -201,8 +201,8 @@ namespace DtlsUdpLibrary
             {
                 UpdateLastActivityTime();
                 
-                // 如果会话状态是Open，需要先进行握手
-                if (Status == SessionStatus.Open)
+                // 如果会话状态是Initialized，需要先进行握手
+                if (Status == SessionStatus.Initialized)
                 {
                     // 对于接收数据的情况，我们尝试通过解密数据来完成握手
                     // 这允许被动接收方也能建立连接
@@ -212,13 +212,15 @@ namespace DtlsUdpLibrary
                 // 处理接收到的数据
                 var decryptedData = _dtlsHandler.Decrypt(data);
                 
-                // 简化处理：如果DTLS握手还未完成，假设解密成功意味着握手完成
-                if (Status == SessionStatus.Handshaking && decryptedData != null)
+                // 如果DTLS握手还未完成，检查解密是否成功，解密成功意味着握手完成
+                if (Status == SessionStatus.Handshaking)
                 {
-                    // 假设握手完成
-                    Status = SessionStatus.Connected;
-                    Console.WriteLine($"DTLS握手完成: {_sessionId}");
-                    return null; // 握手消息不返回给应用层
+                    if (decryptedData != null)
+                    {
+                        Status = SessionStatus.Connected;
+                        Console.WriteLine($"DTLS握手完成: {_sessionId}");
+                        return null; // 握手消息不返回给应用层
+                    }
                 }
                 
                 // 如果有解密后的数据，触发消息接收事件
@@ -246,8 +248,8 @@ namespace DtlsUdpLibrary
         /// <returns>发送操作的任务</returns>
         public async Task SendAsync(byte[] data)
         {
-            // 如果会话状态是Open，需要先进行握手
-            if (Status == SessionStatus.Open)
+            // 如果会话状态是Initialized，需要先进行握手
+            if (Status == SessionStatus.Initialized)
             {
                 await HandshakeAsync();
             }

@@ -97,9 +97,7 @@ namespace DtlsUdpLibrary
                 _endPointToSessionIdMap[remoteEndPoint] = sessionId;
             }
 
-            // 执行DTLS握手
-            await session.HandshakeAsync();
-
+            // 延迟握手：不在创建会话时执行握手，而是在实际发送或接收数据时进行
             return session;
         }
 
