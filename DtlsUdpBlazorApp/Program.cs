@@ -11,10 +11,6 @@ builder.Services.AddRazorPages();
 builder.Services.AddServerSideBlazor();
 builder.Services.AddSingleton<WeatherForecastService>();
 
-// 注册UDP通信服务
-builder.Services.AddSingleton<UdpCommunicationService>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<UdpCommunicationService>());
-
 // 注册P2P UDP通信服务
 builder.Services.AddSingleton<P2PUdpCommunicationService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<P2PUdpCommunicationService>());
