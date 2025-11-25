@@ -237,6 +237,16 @@
         P2PService.SessionConnected += HandleSessionConnected;
         P2PService.SessionDisconnected += HandleSessionDisconnected;
         P2PService.MessageReceived += HandleMessageReceived;
+        
+        // 同步P2P服务的当前状态
+        IsServiceRunning = P2PService.IsServiceRunning;
+        if (IsServiceRunning)
+        {
+            // 同步活跃会话列表
+            ActiveSessions = P2PService.GetActiveSessions();
+            // 同步统计信息
+            Statistics = P2PService.GetStatistics();
+        }
     }
 
     private async Task StartP2PService()

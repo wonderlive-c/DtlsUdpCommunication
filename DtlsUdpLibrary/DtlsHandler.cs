@@ -131,8 +131,12 @@ namespace DtlsUdpLibrary
                         _sharedKey = DtlsCryptoHelper.GenerateRandomKey(_encryptionOptions);
                         _iv        = DtlsCryptoHelper.GenerateRandomIV(_encryptionOptions);
 
-                        // 注意：此时握手还未真正完成，需要等待客户端确认
-                        // _isHandshakeComplete = true; // 暂时不设置握手完成
+                        // 在服务器模式下，发送握手响应后设置握手完成
+                        if (_isServer)
+                        {
+                            _isHandshakeComplete = true; // 服务器端在发送响应后认为握手完成
+                        }
+                        
                         Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS {_handshakeOptions.ProtocolVersion} 握手密钥已生成");
 
                         // 发送密钥和IV（在实际应用中，这里应该使用非对称加密传输密钥）
@@ -155,17 +159,18 @@ namespace DtlsUdpLibrary
                                 _isHandshakeComplete = true;
                                 Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DTLS {_handshakeOptions.ProtocolVersion} 握手完成");
                                 Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 收到密钥长度: {_sharedKey.Length} 字节");
-                                return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED");
+                                return Encoding.UTF8.GetBytes("DTLS_ESTABLISHED_ACK"); // 发送确认消息
                             }
                         }
                         catch (Exception ex)
                         {
                             Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 握手失败: {ex.Message}");
+                            _isHandshakeComplete = false;
                             return null;
                         }
                     }
                     // 处理握手确认消息
-                    else if (message == "DTLS_ESTABLISHED")
+                    else if (message == "DTLS_ESTABLISHED_ACK")
                     {
                         Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 收到DTLS握手确认消息");
                         // 握手确认消息，设置握手完成状态
@@ -175,20 +180,21 @@ namespace DtlsUdpLibrary
                         return null;
                     }
 
-
-                    // 握手未完成，但收到非握手消息，可能是握手过程中的其他消息
-                    // 或者是对端已经完成握手但本端还未完成
-                    Console.WriteLine($"握手未完成，但收到非握手消息: {message}");
+                    // 握手未完成，但收到非握手消息
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 握手未完成，但收到非握手消息: {message}");
                     return null;
-
+                }
+                else
+                {
+                    // 握手已完成，尝试解密数据
+                    return Decrypt(data);
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"处理数据失败: {ex.Message}");
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 处理数据失败: {ex.Message}");
+                return null;
             }
-
-            return null;
         }
 
         /// <summary>

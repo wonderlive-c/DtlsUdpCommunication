@@ -11,7 +11,7 @@ namespace DtlsUdpLibrary
         private readonly int _localPort;
         private readonly bool _enableDtls;
         private readonly X509Certificate2? _certificate;
-        private readonly DotNettyUdpTransport _udpTransport;
+        private readonly IUdpTransport _udpTransport;
         private IPEndPoint? _remoteEndPoint;
         private DtlsHandler? _dtlsHandler;
         private bool _isConnected;
@@ -33,7 +33,7 @@ namespace DtlsUdpLibrary
             _isConnected = false;
             _isDisposed = false;
             _sessionId = Guid.NewGuid().ToString();
-            _udpTransport = new DotNettyUdpTransport(localPort);
+            _udpTransport = new DotNettyUdpTransportImpl();
             _udpTransport.MessageReceived += OnMessageReceived;
             
             // 如果启用DTLS但没有提供证书，则生成自签名证书
@@ -56,7 +56,7 @@ namespace DtlsUdpLibrary
                 throw new ArgumentException($"无法解析地址: {serverAddress}");
 
             _remoteEndPoint = new IPEndPoint(addresses[0], serverPort);
-            await _udpTransport.StartAsync();
+            await _udpTransport.StartAsync(_localPort);
             
             if (_enableDtls && _certificate != null)
             {
